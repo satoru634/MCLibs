@@ -280,7 +280,7 @@ namespace MCALib.Utils
             else
             {
                 int x = (int)CommonLib.ClampFloor<float>(data.GenePheomelanin * data.Albinism, (float)(_hairColor.Width - 1));
-                int y = (int)CommonLib.ClampFloor<float>(data.GeneEumelanin * data.Albinism, (float)(_hairColor.Width - 1));
+                int y = (int)CommonLib.ClampFloor<float>(data.GeneEumelanin * data.Albinism, (float)(_hairColor.Height - 1));
                 color = _hairColor.GetIndexer()[y, x];
             }
 

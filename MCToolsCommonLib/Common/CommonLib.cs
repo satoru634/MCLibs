@@ -470,6 +470,26 @@ namespace MCToolsCommonLib.Common
         }
 
         /// <summary>
+        /// 指定されたデータを、指定されたマッピングのインスタンスを使ってCSV形式でファイルに書き込む。
+        /// コンストラクタに引数が必要なマッピングを使う場合に用いる。
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="outputPath">出力先パス</param>
+        /// <param name="data">CSVに書き込むデータ</param>
+        /// <param name="classMap">CSVのマッピング</param>
+        static public void WriteCsv<T>(string outputPath, in List<T> data, ClassMap<T> classMap)
+        {
+            using (StreamWriter sw = new StreamWriter(outputPath))
+            using (CsvWriter csv = new CsvWriter(sw, CultureInfo.InvariantCulture))
+            {
+                csv.Context.RegisterClassMap(classMap);
+                csv.WriteRecords(data);
+            }
+
+            return;
+        }
+
+        /// <summary>
         /// 指定されたパスからJSONデータを読み込み、指定された型にデシリアライズする。
         /// </summary>
         /// <param name="inputPath">入力パス</param>

@@ -7,10 +7,11 @@ MCLibs.sln
 ├── MCToolsCommonLib   汎用ヘルパー（他のどのプロジェクトにも依存しない）
 ├── MCModelRenderer    モデル読み込み・3D描画（MCToolsCommonLib に依存）
 ├── MCALib             MOD「MCA Reborn」のデータ（村・村人・スキン）を扱う（MCToolsCommonLib に依存）
-└── MCLibsTests        xUnit v3 のユニットテスト（MCToolsCommonLib と MCModelRenderer に依存。MCALib はまだ参照していない）
-    ├── Helpers/          テスト用ヘルパー（一時フォルダ、ダミー jar / .minecraft 構成の作成など）
+└── MCLibsTests        xUnit v3 のユニットテスト（3つのライブラリすべてに依存）
+    ├── Helpers/          テスト用ヘルパー（一時フォルダ、ダミー jar / .minecraft 構成 / MCA のワールドの作成など）
     ├── MCToolsCommonLib/ MCToolsCommonLib のテスト（名前空間ごとのフォルダ）
-    └── MCModelRenderer/  MCModelRenderer のテスト（名前空間ごとのフォルダ）
+    ├── MCModelRenderer/  MCModelRenderer のテスト（名前空間ごとのフォルダ）
+    └── MCALib/           MCALib のテスト（名前空間ごとのフォルダ）
 ```
 
 ### MCToolsCommonLib
@@ -45,9 +46,9 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
 | `Data/` | `CommonDefine` | 定数定義。職業 ID → 日本語名（バニラ・MCA・一部の他 MOD）、`EntityType`、`AgeState`（Baby=1〜Adult=5）と日本語名、性別の日本語名、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
-| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT から性別・好感度・気分・年齢・職業・交易済み・住んでいる村・服/髪・遺伝子（肌/髪の色、顔、肌の種類）・アルビノ/オッドアイ・インベントリを取得する。`GetSummary` で表示用の要約を返す |
+| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT から性別・好感度・気分・年齢・職業・交易済み・住んでいる村・服/髪・遺伝子（肌/髪の色、顔、肌の種類）・アルビノ/オッドアイ・インベントリを取得する。`GetHearts` で好感度（記録がなければ 0）、`GetSummary` で表示用の要約を返す |
 | | `VillageInfo` | 村の名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率 |
-| | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る |
+| | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
 | | `VillagerSkinGenerator` | 村人の遺伝子・髪・服などの情報から 64x64 のスキン画像を合成する。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
 

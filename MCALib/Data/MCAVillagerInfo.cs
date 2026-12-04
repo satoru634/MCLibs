@@ -241,6 +241,16 @@ namespace MCALib.Data
         }
 
         /// <summary>
+        /// 指定したプレイヤーに対する好感度を取得する。
+        /// </summary>
+        /// <param name="playerUUID">プレイヤーのUUID</param>
+        /// <returns>好感度(記録がない場合は0)</returns>
+        public int GetHearts(string playerUUID)
+        {
+            return Hearts.TryGetValue(playerUUID, out int hearts) ? hearts : 0;
+        }
+
+        /// <summary>
         /// 村人の要約情報を取得する。
         /// </summary>
         /// <param name="playerUUID">プレイヤーのUUID</param>
@@ -252,7 +262,7 @@ namespace MCALib.Data
                 { "VillagerName", Name },
                 { "Gender", CommonDefine.GenderString[Gender] },
                 { "UUID", UUID },
-                { "Hearts", Hearts[playerUUID].ToString() },
+                { "Hearts", GetHearts(playerUUID).ToString() },
                 { "Mood", Mood.ToString() },
                 { "Profession", Profession },
                 { "ResidenceVillageName", ResidenceVillageName },
@@ -273,10 +283,11 @@ namespace MCALib.Data
             Name = entity["villagerName"].StringValue;
             Gender = entity["gender"].IntValue == 1 ? "male" : "female";
             UUID = CommonLib.ConvertUUID(entity["UUID"].IntArrayValue);
+            // プレイヤーとの記憶(好感度)がある場合だけ登録する
             NbtCompound memories = (NbtCompound)entity["memories"];
-            if (memories.Count > 0)
+            if ((memories[playerUUID] is NbtCompound memory) && (memory["hearts"] is NbtTag hearts))
             {
-                Hearts.Add(playerUUID, memories[playerUUID]["hearts"].IntValue);
+                Hearts[playerUUID] = hearts.IntValue;
             }
 
             Mood = entity["mood"].IntValue;

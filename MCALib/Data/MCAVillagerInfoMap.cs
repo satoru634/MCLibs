@@ -1,4 +1,5 @@
-﻿using CsvHelper.Configuration;
+﻿using CsvHelper;
+using CsvHelper.Configuration;
 
 namespace MCALib.Data
 {
@@ -10,12 +11,18 @@ namespace MCALib.Data
         /// <summary>
         /// コンストラクタ
         /// </summary>
+        /// <remarks>
+        /// 引数付きのコンストラクタのため、CSV出力には CommonLib.WriteCsv(outputPath, data, classMap) を使う。
+        /// </remarks>
+        /// <param name="playerUUID">好感度の列に出力するプレイヤーのUUID</param>
         public MCAVillagerInfoMap(string playerUUID)
         {
             Map(m => m.Name).Index(0).Name("villager_name");
             Map(m => m.Gender).Index(1).Name("gender");
             Map(m => m.UUID).Index(2).Name("UUID");
-            Map(m => m.Hearts[playerUUID]).Index(3).Name("hearts");
+
+            // 辞書のインデクサーはマッピングできないため、変換処理で出力する(記録がない場合は0)
+            Map(m => m.Hearts).Index(3).Name("hearts").Convert((ConvertToStringArgs<MCAVillagerInfo> args) => args.Value.GetHearts(playerUUID).ToString());
             Map(m => m.Mood).Index(4).Name("mood");
             Map(m => m.Age).Index(5).Name("age_state");
             Map(m => m.HasBaby).Index(6).Name("has_baby");

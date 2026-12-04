@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\MCALib\MCALib.csproj" />
     <ProjectReference Include="..\MCModelRenderer\MCModelRenderer.csproj" />
     <ProjectReference Include="..\MCToolsCommonLib\MCToolsCommonLib.csproj" />
   </ItemGroup>
