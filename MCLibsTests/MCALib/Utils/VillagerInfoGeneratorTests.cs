@@ -1,0 +1,297 @@
+using System.IO;
+using MCALib.Data;
+using MCALib.Utils;
+using MCLibsTests.Helpers;
+using MCToolsCommonLib.BaseData;
+using MCToolsCommonLib.Common;
+
+namespace MCLibsTests.MCALib.Utils
+{
+    /// <summary>
+    /// VillagerInfoGenerator のテスト
+    /// </summary>
+    public class VillagerInfoGeneratorTests : IDisposable
+    {
+        private const string WorldName = "World";
+
+        private static readonly int[] PlayerUUID = [1, 2, 3, 4];
+        private static readonly int[] ResidentUUID = [11, 12, 13, 14];
+        private static readonly int[] WandererUUID = [21, 22, 23, 24];
+        private static readonly int[] OutsiderUUID = [31, 32, 33, 34];
+
+        private readonly TempDirectory _temp = new TempDirectory();
+
+        public void Dispose()
+        {
+            _temp.Dispose();
+        }
+
+        private static string Player => TestMCA.ToUUIDString(PlayerUUID);
+
+        private string GameDirectory => _temp.Combine("game");
+
+        private string SavePath => Path.Combine(GameDirectory, "saves", WorldName);
+
+        private string OutputBasePath => _temp.Combine("output");
+
+        /// <summary>
+        /// 同期的に進捗を記録する IProgress
+        /// </summary>
+        private sealed class ProgressRecorder : IProgress<ProgressInfo>
+        {
+            public List<ProgressInfo> Reports { get; } = new List<ProgressInfo>();
+
+            public void Report(ProgressInfo value)
+            {
+                Reports.Add(value);
+            }
+        }
+
+        /// <summary>
+        /// テスト用のワールドを作成する。
+        /// 村 Alpha（建物 0,60,0～10,70,10）に、住民（衛兵・好感度 20）と、
+        /// 住民リスト外だが範囲内にいる村人（農民・好感度なし）がいる。範囲外にも村人が1人いる。
+        /// </summary>
+        private void CreateWorld()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [TestMCA.ToUUIDString(ResidentUUID)], (0, 60, 0), (10, 70, 10)));
+
+            var resident = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:guard", (Player, 20));
+            var wanderer = TestMCA.CreateVillagerNbt(WandererUUID, (8, 64, 8), "minecraft:farmer");
+            var outsider = TestMCA.CreateVillagerNbt(OutsiderUUID, (500, 64, 500), "minecraft:farmer");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, resident, wanderer)),
+                (31, 31, 2, TestMCA.CreateEntityChunk(31, 31, outsider)));
+        }
+
+        /// <summary>
+        /// テスト用のワールドを作成し、全エンティティ情報を生成した VillagerInfoGenerator を返す。
+        /// </summary>
+        private async Task<VillagerInfoGenerator> CreateGeneratedAsync()
+        {
+            CreateWorld();
+            var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            return generator;
+        }
+
+        // ── コンストラクタ ────────────────────────────────────────────────────
+
+        [Fact]
+        public void Constructor_ValidWorld_CreatesOutputDirectories()
+        {
+            CreateWorld();
+
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            Assert.True(generator.IsInitialized);
+            Assert.True(Directory.Exists(Path.Combine(OutputBasePath, WorldName, "_region")));
+        }
+
+        [Fact]
+        public void Constructor_NoMcaMod_ThrowsFileNotFoundException()
+        {
+            Directory.CreateDirectory(Path.Combine(GameDirectory, "mods"));
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+
+            Assert.Throws<FileNotFoundException>(() => new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath));
+        }
+
+        // ── GetEntitiesFileList / GetEntitiesFileCount ────────────────────────
+
+        [Fact]
+        public void GetEntitiesFileCount_ReturnsMcaFileCount()
+        {
+            CreateWorld();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            Assert.Equal(1, generator.GetEntitiesFileCount());
+            Assert.EndsWith("r.0.0.mca", Assert.Single(generator.GetEntitiesFileList()));
+        }
+
+        // ── StartGenerateInfoAll ──────────────────────────────────────────────
+
+        [Fact]
+        public async Task StartGenerateInfoAll_FirstRun_RegistersEachVillagerOnce()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            Assert.Equal(3, generator.VillagerList.Count);
+            Assert.Equal(3, generator.VillagerList.Select(v => v.UUID).Distinct().Count());
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_SecondRunWithoutChange_RegistersEachVillagerOnce()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(3, generator.VillagerList.Count);
+            Assert.Equal(3, generator.VillagerList.Select(v => v.UUID).Distinct().Count());
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_CountsPopulationAndGuards()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal("Alpha", village.VillageName);
+            Assert.Equal(2, village.Population);
+            Assert.Equal(1, village.Guards);
+            Assert.Equal(0.5F.ToString("P"), village.GuardRate);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_SetsVillageRangeWithMargin()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal(new Point3D(-32, 28, -32).ToString(), village.LeftTop.ToString());
+            Assert.Equal(new Point3D(42, 102, 42).ToString(), village.RightBottom.ToString());
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_SetsResidenceVillageName()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var resident = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(ResidentUUID));
+            var wanderer = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(WandererUUID));
+            Assert.Equal("Alpha", resident.ResidenceVillageName);
+            Assert.Equal("-", wanderer.ResidenceVillageName);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_WritesIntermediateFiles()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            string outputPath = Path.Combine(OutputBasePath, WorldName);
+            Assert.True(File.Exists(Path.Combine(outputPath, "entities_list.json")));
+            Assert.True(File.Exists(Path.Combine(outputPath, "_region", "region_0_0.json")));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ReportsCompletion()
+        {
+            CreateWorld();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            var progress = new ProgressRecorder();
+
+            await generator.StartGenerateInfoAll(progress);
+
+            Assert.Equal(100, progress.Reports.Last().ProgressValue);
+        }
+
+        // ── FindVillage / FindVillageForTargetRange ───────────────────────────
+
+        [Fact]
+        public async Task FindVillage_ExistingName_ReturnsVillage()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            Assert.Equal("Alpha", generator.FindVillage("Alpha")?.VillageName);
+            Assert.Null(generator.FindVillage("None"));
+        }
+
+        [Fact]
+        public async Task FindVillageForTargetRange_CornerInRange_ReturnsVillage()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var found = generator.FindVillageForTargetRange(new PointRange(-32, -32, 10));
+
+            Assert.Equal("Alpha", Assert.Single(found).VillageName);
+        }
+
+        // ── SelectVillagers ───────────────────────────────────────────────────
+
+        [Fact]
+        public async Task SelectVillagers_Village_ReturnsResidentsAndVillagersInRange()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var villagers = generator.SelectVillagers(generator.FindVillage("Alpha"));
+
+            Assert.Equal(
+                new[] { TestMCA.ToUUIDString(ResidentUUID), TestMCA.ToUUIDString(WandererUUID) }.Order(),
+                villagers.Select(v => v.UUID).Order());
+        }
+
+        [Fact]
+        public async Task SelectVillagers_Null_ReturnsEmpty()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            Assert.Empty(generator.SelectVillagers(null));
+        }
+
+        // ── OutputVillagerListCSV ─────────────────────────────────────────────
+
+        [Fact]
+        public async Task OutputVillagerListCSV_WritesVillagersWithHearts()
+        {
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = _temp.Combine("csv");
+
+            generator.OutputVillagerListCSV(outputPath, "Alpha");
+
+            string[] lines = File.ReadAllLines(Path.Combine(outputPath, "Alpha", "all_villagers.csv"));
+            Assert.Equal(3, lines.Length);
+            int heartsIndex = Array.IndexOf(lines[0].Split(','), "hearts");
+            int uuidIndex = Array.IndexOf(lines[0].Split(','), "UUID");
+            var hearts = lines.Skip(1).Select(l => l.Split(',')).ToDictionary(c => c[uuidIndex], c => c[heartsIndex]);
+            Assert.Equal("20", hearts[TestMCA.ToUUIDString(ResidentUUID)]);
+            Assert.Equal("0", hearts[TestMCA.ToUUIDString(WandererUUID)]);
+        }
+
+        // ── OutputVillageInfo ─────────────────────────────────────────────────
+
+        [Fact]
+        public async Task OutputVillageInfo_WritesVillages()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            generator.OutputVillageInfo();
+
+            string[] lines = File.ReadAllLines(Path.Combine(OutputBasePath, WorldName, "all_village_info.csv"));
+            Assert.Equal(2, lines.Length);
+            Assert.StartsWith("Alpha,", lines[1]);
+        }
+
+        // ── OutputSkin ────────────────────────────────────────────────────────
+
+        [Fact]
+        public async Task OutputSkin_WritesSkinOfEachVillager()
+        {
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = _temp.Combine("skins");
+
+            generator.OutputSkin(outputPath, "Alpha");
+
+            string skinDir = Path.Combine(outputPath, "Alpha", "skins");
+            Assert.True(File.Exists(Path.Combine(skinDir, $"{TestMCA.ToUUIDString(ResidentUUID)}.png")));
+            Assert.True(File.Exists(Path.Combine(skinDir, $"{TestMCA.ToUUIDString(WandererUUID)}.png")));
+        }
+
+        // ── Dispose ───────────────────────────────────────────────────────────
+
+        [Fact]
+        public async Task Dispose_ClearsListsAndInitializedFlag()
+        {
+            var generator = await CreateGeneratedAsync();
+
+            generator.Dispose();
+
+            Assert.False(generator.IsInitialized);
+            Assert.Empty(generator.VillagerList);
+            Assert.Empty(generator.VillageList);
+        }
+    }
+}

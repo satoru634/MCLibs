@@ -25,12 +25,13 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 
 ## テスト
 
-- テストプロジェクトは `MCLibsTests`（xUnit v3: `xunit.v3`）です。MCToolsCommonLib と MCModelRenderer を `ProjectReference` で参照しています。
-- MCALib のテストはまだありません。追加する際は `MCLibsTests.csproj` に MCALib の `ProjectReference` を追加し、`MCLibsTests/MCALib/<Data|Utils>/` に配置してください。
+- テストプロジェクトは `MCLibsTests`（xUnit v3: `xunit.v3`）です。MCToolsCommonLib・MCModelRenderer・MCALib を `ProjectReference` で参照しています。
 - `dotnet test`（VSTest）からテストを検出・実行するため、`xunit.runner.visualstudio`（3.x）も参照しています。外すと「使用できるテストはありません」となり、テストが1件も実行されません。
 - テストファイルは、対象クラスの名前空間に合わせて `MCLibsTests/<名前空間のフォルダ>/<クラス名>Tests.cs` に配置します（例: `MCLibsTests/MCModelRenderer/Utils/BlockModelLoarderTests.cs`）。テストクラスの名前空間は `MCLibsTests.<対象の名前空間>` です。`ResourcePackInfo` は名前空間が `MCToolsCommonLib.Util` のため、テストも `MCLibsTests/MCToolsCommonLib/Util/` に置きます。
 - テストメソッド名は `<メソッド名>_<条件>_<期待結果>`（英語）とし、メソッドごとに `// ── <メソッド名> ───` の区切りコメントを入れます。本文は Arrange / Act / Assert を空行で区切ります。
 - ファイルを扱うテストは `IDisposable` を実装し、`TempDirectory` で作った一時フォルダを `Dispose` で削除します。
+- MCALib のテストでは、`MCLibsTests.MCALib.*` 名前空間の中で `MCALib` がテスト側の名前空間を指してしまうため、`using MCALib.Data;` などはファイル先頭（名前空間の外）に書きます。
+- `VillagerInfoGenerator` / `VillagerSkinGenerator` のテストは、`TestMCA` で一時フォルダにゲームディレクトリ（`mods/mca.jar`、`resourcepacks/`、`saves/<ワールド>/` の `level.dat`・`data/mca_villages.dat`・`entities/r.0.0.mca`）を作って動かします。`resourcepacks/` がないと `ResourcePackInfo.GetList` が例外になります。
 - `JarLoader` 系のクラスは、テスト内で一時フォルダに `versions/<バージョン>/<バージョン>.jar` 形式のダミー jar（zip）を作って動かします。言語に `en_us` を指定すると、アセットインデックスがなくても動作します。
 - 既知の不具合は、正しい挙動を期待するテストを `[Fact(Skip = "既知の不具合: <内容>")]` として残します。不具合を修正したら `Skip` を外してください。
 - `ModelRender` の block モデルの描画・出力は `Viewport3DX`（STA スレッドと GPU）が必要なためテスト対象外です。item モデルの出力はビューポートを使わないため、`Output(null!, ...)` でテストしています。
@@ -44,6 +45,8 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 | `TestZip` | ダミー jar / リソースパック（zip）の作成。テキスト・単色 PNG・ディレクトリエントリを追加できる |
 | `TestMinecraft` | `.minecraft` 構成（`versions/` の jar・バージョン JSON、`assets/indexes`、`assets/objects`）の作成 |
 | `TestJson` | JSON 文字列を `object`（`JsonElement`）に変換する。モデル系クラスのコンストラクタ引数の作成に使う |
+| `TestRegion` | リージョンファイル（.mca）の作成。チャンクごとに座標・圧縮形式・NBT を指定する |
+| `TestMCA` | MCA Reborn のダミー jar（mods.toml・カラーマップ・スキン用テクスチャ）、`level.dat`、`mca_villages.dat`、村人のエンティティ NBT、エンティティのチャンク NBT の作成 |
 
 ## 補足
 

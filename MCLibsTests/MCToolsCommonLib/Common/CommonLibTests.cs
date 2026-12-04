@@ -51,6 +51,18 @@ namespace MCLibsTests.MCToolsCommonLib.Common
             }
         }
 
+        /// <summary>
+        /// コンストラクタに引数が必要な CsvRow のマッピング（列名に接頭辞を付ける）
+        /// </summary>
+        public sealed class PrefixedCsvRowMap : ClassMap<CsvRow>
+        {
+            public PrefixedCsvRowMap(string prefix)
+            {
+                Map(m => m.Name).Name($"{prefix}name");
+                Map(m => m.Value).Name($"{prefix}value");
+            }
+        }
+
         // ── ConvertUUID ───────────────────────────────────────────────────────
 
         [Fact]
@@ -436,6 +448,18 @@ namespace MCLibsTests.MCToolsCommonLib.Common
 
             var lines = File.ReadAllLines(path);
             Assert.Equal(["name,value", "a,1", "b,2"], lines);
+        }
+
+        [Fact]
+        public void WriteCsv_ClassMapInstance_WritesHeaderAndRecords()
+        {
+            string path = _temp.Combine("instance.csv");
+            var rows = new List<CsvRow> { new() { Name = "a", Value = 1 } };
+
+            CommonLib.WriteCsv(path, rows, new PrefixedCsvRowMap("x_"));
+
+            var lines = File.ReadAllLines(path);
+            Assert.Equal(["x_name,x_value", "a,1"], lines);
         }
 
         [Fact]

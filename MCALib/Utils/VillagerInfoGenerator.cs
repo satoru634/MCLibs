@@ -398,7 +398,7 @@ namespace MCALib.Utils
             List<MCAVillagerInfo> villagers = SelectVillagers(FindVillage(villageName));
 
             // 村人の情報をCSV形式で出力
-            CommonLib.WriteCsv<MCAVillagerInfo, MCAVillagerInfoMap>(Path.Combine(outputDir, "all_villagers.csv"), villagers);
+            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), villagers, new MCAVillagerInfoMap(_playerUUID));
             return;
         }
 
@@ -618,9 +618,8 @@ namespace MCALib.Utils
                 }
             }
 
-            // 中間処理結果を保存
+            // 中間処理結果を保存(VillagerList への追加は呼び出し元で行う)
             CommonLib.WriteJson(intermediatePath, regionVillagerData);
-            VillagerList.AddRange(regionVillagerData);
             return regionVillagerData;
         }
 
@@ -700,7 +699,7 @@ namespace MCALib.Utils
                 }
             }
 
-            // 人口でソート
+            // 村の名前でソート
             VillageList.Sort((v1, v2) => v1.VillageName.CompareTo(v2.VillageName));
             //VillageDataList.Sort((v1, v2) => v2.Population - v1.Population);
             return;
