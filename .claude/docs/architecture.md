@@ -6,7 +6,8 @@
 MCLibs.sln
 ├── MCToolsCommonLib   汎用ヘルパー（他のどのプロジェクトにも依存しない）
 ├── MCModelRenderer    モデル読み込み・3D描画（MCToolsCommonLib に依存）
-└── MCLibsTests        xUnit v3 のユニットテスト（両ライブラリに依存）
+├── MCALib             MOD「MCA Reborn」のデータ（村・村人・スキン）を扱う（MCToolsCommonLib に依存）
+└── MCLibsTests        xUnit v3 のユニットテスト（MCToolsCommonLib と MCModelRenderer に依存。MCALib はまだ参照していない）
     ├── Helpers/          テスト用ヘルパー（一時フォルダ、ダミー jar / .minecraft 構成の作成など）
     ├── MCToolsCommonLib/ MCToolsCommonLib のテスト（名前空間ごとのフォルダ）
     └── MCModelRenderer/  MCModelRenderer のテスト（名前空間ごとのフォルダ）
@@ -36,6 +37,66 @@ MCLibs.sln
 | | `ModelRender` | HelixToolkit SharpDX でシーンを構築し `Viewport3DX` に描画、PNG 出力 |
 | | `ColorConverter`、`CommonCalc`、`ItemInfo` | 色変換、座標変換・回転行列、アイテム種別と表示名 |
 | `Resources/` | `colorset.json` | テクスチャに乗算する固定色（草・葉・スポーンエッグなど） |
+
+### MCALib
+
+MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/minecraft-comes-alive)、名前空間 `mca`）のセーブデータとテクスチャを扱います。名前空間は `MCALib.Data` / `MCALib.Utils` です。
+
+| フォルダ | 主なクラス | 役割 |
+|---|---|---|
+| `Data/` | `CommonDefine` | 定数定義。職業 ID → 日本語名（バニラ・MCA・一部の他 MOD）、`EntityType`、`AgeState`（Baby=1〜Adult=5）と日本語名、性別の日本語名、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
+| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT から性別・好感度・気分・年齢・職業・交易済み・住んでいる村・服/髪・遺伝子（肌/髪の色、顔、肌の種類）・アルビノ/オッドアイ・インベントリを取得する。`GetSummary` で表示用の要約を返す |
+| | `VillageInfo` | 村の名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率 |
+| | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る |
+| `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
+| | `VillagerSkinGenerator` | 村人の遺伝子・髪・服などの情報から 64x64 のスキン画像を合成する。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
+
+## MCA 村・村人情報の読み込みの流れ（`VillagerInfoGenerator`）
+
+1. **初期化**（コンストラクタ `(gameDirectory, worldName, outputBasePath)`）
+   - セーブデータは `<gameDirectory>/saves/<worldName>/`、出力先は `<outputBasePath>/<worldName>/` です。出力先と `_region/` フォルダがなければ作成します。
+   - `level.dat` の `Data.Player.UUID` からプレイヤー UUID を取得します（シングルプレイ前提）。
+   - `VillagerSkinGenerator(gameDirectory)` を作成します。MCA Reborn の jar がなければ `FileNotFoundException` になります。
+2. **村の情報の作成**（`StartGenerateInfoAll` → `InitData` → `GenerateVillageInfo`）
+   - `entities_list.json`（前回処理したエンティティファイルのタイムスタンプ）を読み込みます。
+   - `data/mca_villages.dat` の `data.villages` を読みます。
+     - `residentNames` のキー（村人 UUID）→ 村の名前を住民リストに登録します。
+     - `buildings` の `pos0X/Y/Z` の最小値と `pos1X/Y/Z` の最大値を村の範囲とし、外側に 32 ブロックのマージンを加えます。中心は範囲の中心です。
+3. **村人の読み込み**（`GenerateInfoAll`、`Task.Run` で別スレッド実行）
+   - `entities/*.mca`（ファイル名 `r.<X>.<Z>.mca` からリージョン座標を取得）を順に処理し、1ファイルごとに `IProgress<ProgressInfo>` へ進捗を通知します。`CancelGenerate` でキャンセルできます。
+   - ファイルの最終更新日時が `entities_list.json` の値と異なる場合だけ、`MCRegion` で 32x32 チャンクを読み、`_region/region_<X>_<Z>.json` に中間結果を保存します。同じ場合は中間結果の JSON を読み込みます。
+   - チャンクの `Entities` のうち、ID が `mca:male_villager` / `mca:female_villager` のもの、および `minecraft:boat` の `Passengers` にいる MCA 村人を `MCAVillagerInfo` にします。住民リストにあれば住んでいる村の名前を設定します（なければ `"-"`）。
+4. **村の集計**（`UpdateVillageInfo`）
+   - 村ごとに `SelectVillagers` で村人を集め、職業が「メイド」「無法者」以外を人口、「衛兵」「弓兵」を衛兵として数え、衛兵率を算出します。村の一覧は名前順に並べます。
+   - 最後に `entities_list.json` を更新します。
+
+### 村の検索・出力
+
+- `FindVillage(name)`: 名前が一致する村を返します。
+- `FindVillageForTargetRange(PointRange)`: 村の範囲の角（`LeftTop` / `RightBottom`）のどちらかが半径内にある村を、中心までの距離順に返します（XZ 平面のみ）。
+- `SelectVillagers(village)`: 住民リストでその村に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します。
+- `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。
+- `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。
+- `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。
+
+## MCA 村人のスキン生成の流れ（`VillagerSkinGenerator`）
+
+1. **初期化**（コンストラクタ `(gameDirectory)`）
+   - `<gameDirectory>/mods` から `ModCollector` で名前空間 `mca` の jar を探し、`JarLoader` で開きます（言語は `ja-jp` 固定）。
+   - `<gameDirectory>/resourcepacks` のリソースパック一覧を取得します。
+   - カラーマップ `assets/mca/textures/colormap/villager_skin.png` と `villager_hair.png` を読み込みます。
+2. **スキンの合成**（`GenerateSkin`）。以下の順に重ねます。
+   - 素体: `mca:skins/skin/<gender>/<0〜4>.png`（`GeneSkin * 5` を 0〜4 に丸める）に、肌のカラーマップの色（X = `GeneHemoglobin`、Y = `GeneMelanin`、それぞれ `Albinism` を掛ける）を乗算します。
+   - 目: `mca:skins/face/normal/<gender>/<0〜21>[_hetero].png`（`GeneFace * 22`、オッドアイなら `_hetero`）。
+   - 髪: `Hair` のテクスチャに髪の色を乗算します。`hair_color_red/green/blue` のいずれかが 0 より大きければその色（0〜1 を 0〜255 に変換）、そうでなければ髪のカラーマップの色（X = `GenePheomelanin`、Y = `GeneEumelanin`、それぞれ `Albinism` を掛ける）を使います。
+   - 服: `Clothes` のテクスチャ。
+3. **テクスチャの取得元**（`GetTextureData`）。`<名前空間>:<パス>` の名前空間で切り替えます。
+   - `mca`: リソースパックにあればリソースパック、なければ MCA の jar の `assets/mca/<パス>`。
+   - `immersive_library`: `<gameDirectory>/immersive_library/<パス>.png`（Immersive Library からダウンロードされた服・髪）。
+   - その他: リソースパックから取得します。
+4. **出力**
+   - `OutputSkin(data, path, uuidOnly = true)`: `<UUID>.png`（`uuidOnly = false` なら `region_<X>_<Z>_<UUID>.png`）を書き出します。
+   - `GenerateFaceThumb(data, size = 32)`: 頭部と頭部の外装レイヤーを重ね、最近傍補間で拡大した `BitmapSource` を返します。
 
 ## モデル読み込みの流れ（`BlockModelLoarder`）
 

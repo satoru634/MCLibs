@@ -26,5 +26,5 @@ dotnet test MCLibs.sln
 作業内容に応じて必要なものを参照してください。
 
 - [.claude/docs/build.md](.claude/docs/build.md) — ビルド・テスト手順、依存パッケージ、利用側からの参照方法
-- [.claude/docs/architecture.md](.claude/docs/architecture.md) — プロジェクト構成、モデル読み込みと描画の流れ
+- [.claude/docs/architecture.md](.claude/docs/architecture.md) — プロジェクト構成、モデル読み込みと描画の流れ、MCA 村・村人情報の読み込みとスキン生成の流れ
 - [.claude/docs/quirks.md](.claude/docs/quirks.md) — 綴りや名前空間の癖、バージョン依存の処理、既知の制限
