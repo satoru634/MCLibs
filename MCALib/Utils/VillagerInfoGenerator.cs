@@ -159,23 +159,29 @@ namespace MCALib.Utils
         /// <summary>
         /// Disposeメソッド
         /// </summary>
-        /// <param name="disposing"></param>
+        /// <remarks>
+        /// このクラス自体はアンマネージドリソースを直接持たない（画像は VillagerSkinGenerator が管理する）ため、ファイナライザーは持たない。
+        /// 以前はファイナライザーから Dispose(false) でフィールドに触れていたため、コンストラクターが途中で例外になったインスタンス
+        /// （_skinGenerator などが未設定）が GC で回収されると NullReferenceException でプロセスが終了していた。
+        /// </remarks>
+        /// <param name="disposing">Dispose() から呼ばれた場合は true</param>
         protected virtual void Dispose(bool disposing)
         {
-            if (disposed == false)
+            if (disposed)
             {
-                disposed = true;
-                IsInitialized = false;
+                return;
+            }
+
+            disposed = true;
+            IsInitialized = false;
+            if (disposing)
+            {
+                // マネージドオブジェクトの解放は Dispose() から呼ばれたときだけ行う
                 VillageList.Clear();
                 VillagerList.Clear();
                 _regidentList.Clear();
                 _entitiesList.Clear();
                 _skinGenerator.Dispose();
-
-                if (disposing == true)
-                {
-                    GC.SuppressFinalize(this);
-                }
             }
         }
 
@@ -185,14 +191,7 @@ namespace MCALib.Utils
         public void Dispose()
         {
             Dispose(true);
-        }
-
-        /// <summary>
-        /// デストラクタ
-        /// </summary>
-        ~VillagerInfoGenerator()
-        {
-            Dispose(false);
+            GC.SuppressFinalize(this);
         }
 
         /// <summary>
