@@ -100,6 +100,47 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Throws<FileNotFoundException>(() => new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath));
         }
 
+        [Fact]
+        public void Constructor_NoMcaMod_CollectingFailedInstanceDoesNotCrash()
+        {
+            // コンストラクターが途中で例外になったインスタンス（_skinGenerator が未設定）が GC で回収されても落ちない。
+            // ファイナライザーで未初期化のフィールドを参照すると、ファイナライザースレッドの例外でプロセスごと終了する
+            Directory.CreateDirectory(Path.Combine(GameDirectory, "mods"));
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+
+            CreateFailedInstanceAndCollect(() => new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath));
+        }
+
+        [Fact]
+        public void Constructor_NoLevelDat_CollectingFailedInstanceDoesNotCrash()
+        {
+            // level.dat が無い（ワールド未選択など）と、住民リストなどのフィールドも未設定のまま例外になる
+            TestMCA.CreateModJar(GameDirectory);
+
+            CreateFailedInstanceAndCollect(() => new VillagerInfoGenerator(GameDirectory, "", OutputBasePath));
+        }
+
+        /// <summary>
+        /// 生成に失敗するインスタンスを作り、GC でファイナライザーを実行させる。
+        /// </summary>
+        /// <param name="create">例外になる生成処理</param>
+        private static void CreateFailedInstanceAndCollect(Func<VillagerInfoGenerator> create)
+        {
+            ThrowOnCreate(create);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+
+        /// <summary>
+        /// 生成処理が例外を投げることを確認する（インスタンスへの参照を残さないよう別メソッドにする）。
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ThrowOnCreate(Func<VillagerInfoGenerator> create)
+        {
+            Assert.ThrowsAny<Exception>(() => create());
+        }
+
         // ── GetEntitiesFileList / GetEntitiesFileCount ────────────────────────
 
         [Fact]
@@ -292,6 +333,27 @@ namespace MCLibsTests.MCALib.Utils
             Assert.False(generator.IsInitialized);
             Assert.Empty(generator.VillagerList);
             Assert.Empty(generator.VillageList);
+        }
+
+        [Fact]
+        public async Task Dispose_CalledTwice_DoesNotThrow()
+        {
+            var generator = await CreateGeneratedAsync();
+            generator.Dispose();
+
+            generator.Dispose();
+
+            Assert.False(generator.IsInitialized);
+        }
+
+        [Fact]
+        public void Dispose_DefaultConstructed_DoesNotThrow()
+        {
+            var generator = new VillagerInfoGenerator();
+
+            generator.Dispose();
+
+            Assert.False(generator.IsInitialized);
         }
     }
 }
