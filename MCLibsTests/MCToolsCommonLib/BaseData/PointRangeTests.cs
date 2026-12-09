@@ -180,6 +180,72 @@ namespace MCLibsTests.MCToolsCommonLib.BaseData
             Assert.False(baseRange.IsCollisionWithCircle(new Point3D(10, 0, 10), new Point3D(20, 0, 20)));
         }
 
+        [Fact]
+        public void IsCollisionWithCircle_Box_CenterInsideBox_ReturnsTrue()
+        {
+            // 円の中心が矩形の内側にあれば、半径が小さくても重なっている（4 隅はすべて半径外）
+            var baseRange = new PointRange(0, 0, 1);
+
+            Assert.True(baseRange.IsCollisionWithCircle(new Point3D(-50, 0, -50), new Point3D(50, 0, 50)));
+        }
+
+        [Fact]
+        public void IsCollisionWithCircle_Box_RangeZeroAndCenterOnEdge_ReturnsTrue()
+        {
+            var baseRange = new PointRange(10, 0, 0);
+
+            Assert.True(baseRange.IsCollisionWithCircle(new Point3D(-10, 0, -10), new Point3D(10, 0, 10)));
+        }
+
+        [Theory]
+        [InlineData(23, -4)]    // 右上の隅 (20, 0) から距離 5
+        [InlineData(-3, 24)]    // 左下の隅 (0, 20) から距離 5
+        public void IsCollisionWithCircle_Box_NearOtherCorners_ReturnsTrue(int x, int z)
+        {
+            // 矩形: X 0～20、Z 0～20。引数で渡した 2 点の隅（左上・右下）以外の隅の近くを中心にする
+            var baseRange = new PointRange(x, z, 5);
+
+            Assert.True(baseRange.IsCollisionWithCircle(new Point3D(0, 0, 0), new Point3D(20, 0, 20)));
+        }
+
+        [Theory]
+        [InlineData(5, true)]   // 辺までの距離 5 ちょうど
+        [InlineData(4, false)]  // 辺までの距離 5 > 範囲 4
+        public void IsCollisionWithCircle_Box_NearEdge_ComparesDistanceToEdge(int range, bool expected)
+        {
+            // 矩形: X 0～20、Z 0～20。上の辺（Z = 0）の中央から距離 5 の点を中心にする（どの隅からも遠い）
+            var baseRange = new PointRange(10, -5, range);
+
+            Assert.Equal(expected, baseRange.IsCollisionWithCircle(new Point3D(0, 0, 0), new Point3D(20, 0, 20)));
+        }
+
+        [Fact]
+        public void IsCollisionWithCircle_Box_NearCornerButOutOfRange_ReturnsFalse()
+        {
+            // 矩形: X 0～20、Z 0～20。右上の隅 (20, 0) から距離 5 の点で、範囲 4 なら届かない
+            var baseRange = new PointRange(23, -4, 4);
+
+            Assert.False(baseRange.IsCollisionWithCircle(new Point3D(0, 0, 0), new Point3D(20, 0, 20)));
+        }
+
+        [Fact]
+        public void IsCollisionWithCircle_Box_CornersReversed_ReturnsSameResult()
+        {
+            // 2 点の大小関係が逆（左上に最大値、右下に最小値）でも同じ結果になる
+            var baseRange = new PointRange(0, 0, 1);
+
+            Assert.True(baseRange.IsCollisionWithCircle(new Point3D(50, 0, 50), new Point3D(-50, 0, -50)));
+            Assert.False(new PointRange(100, 100, 1).IsCollisionWithCircle(new Point3D(50, 0, 50), new Point3D(-50, 0, -50)));
+        }
+
+        [Fact]
+        public void IsCollisionWithCircle_Box_IgnoresY()
+        {
+            var baseRange = new PointRange(0, 0, 1);
+
+            Assert.True(baseRange.IsCollisionWithCircle(new Point3D(-5, 1000, -5), new Point3D(5, 2000, 5)));
+        }
+
         // ── ToString ──────────────────────────────────────────────────────────
 
         [Fact]
