@@ -103,14 +103,21 @@ namespace MCToolsCommonLib.BaseData
         /// <summary>
         /// 当たり判定(円形)
         /// </summary>
+        /// <remarks>
+        /// 中心 Point・半径 Range の円と、2 点を対角とする矩形（XZ 平面、Y は無視）が重なっているかを判定する。
+        /// 円の中心を矩形内にクランプした点（矩形上で円の中心に最も近い点）と中心との距離が半径以下なら重なっている。
+        /// 円の中心が矩形の内側にある場合は距離 0 となり、常に重なっていると判定される。
+        /// </remarks>
         /// <param name="targetLT">左上の3D座標</param>
         /// <param name="targetRB">右下の3D座標</param>
         /// <returns>当たり判定の結果</returns>
         public bool IsCollisionWithCircle(Point3D targetLT, Point3D targetRB)
         {
-            double distLT = CommonLib.CalcDistance2D(Point, targetLT);
-            double distRB = CommonLib.CalcDistance2D(Point, targetRB);
-            return distLT <= Range || distRB <= Range;
+            // 2 点の大小関係が逆でも判定できるよう、最小値・最大値を求めてからクランプする
+            int nearestX = Math.Clamp(Point.X, Math.Min(targetLT.X, targetRB.X), Math.Max(targetLT.X, targetRB.X));
+            int nearestZ = Math.Clamp(Point.Z, Math.Min(targetLT.Z, targetRB.Z), Math.Max(targetLT.Z, targetRB.Z));
+            double dist = CommonLib.CalcDistance2D(Point, new Point3D(nearestX, 0, nearestZ));
+            return dist <= Range;
         }
 
         /// <summary>

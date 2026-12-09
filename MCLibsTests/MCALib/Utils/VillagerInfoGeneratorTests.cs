@@ -251,6 +251,38 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("Alpha", Assert.Single(found).VillageName);
         }
 
+        [Fact]
+        public async Task FindVillageForTargetRange_PointInsideVillage_ReturnsVillage()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            // 村の範囲（-32～42）の中心付近で、範囲が村の半径より小さくても見つかる
+            var found = generator.FindVillageForTargetRange(new PointRange(5, 5, 1));
+
+            Assert.Equal("Alpha", Assert.Single(found).VillageName);
+        }
+
+        [Fact]
+        public async Task FindVillageForTargetRange_NearOtherCorner_ReturnsVillage()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            // 右上の隅 (42, -32) から距離 5 の地点
+            var found = generator.FindVillageForTargetRange(new PointRange(46, -35, 5));
+
+            Assert.Equal("Alpha", Assert.Single(found).VillageName);
+        }
+
+        [Fact]
+        public async Task FindVillageForTargetRange_OutOfRange_ReturnsEmpty()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var found = generator.FindVillageForTargetRange(new PointRange(100, 100, 10));
+
+            Assert.Empty(found);
+        }
+
         // ── SelectVillagers ───────────────────────────────────────────────────
 
         [Fact]
