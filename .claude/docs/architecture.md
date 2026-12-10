@@ -74,7 +74,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 ### 村の検索・出力
 
 - `FindVillage(name)`: 名前が一致する村を返します。
-- `FindVillageForTargetRange(PointRange)`: 村の範囲の角（`LeftTop` / `RightBottom`）のどちらかが半径内にある村を、中心までの距離順に返します（XZ 平面のみ）。
+- `FindVillageForTargetRange(PointRange)`: 村の範囲（`LeftTop`～`RightBottom` の矩形）が検索範囲の円と重なる村を、中心までの距離が近い順に返します（XZ 平面のみ。同じ距離の村は `VillageList` の順）。
 - `SelectVillagers(village)`: 住民リストでその村に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します。
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。
 - `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。

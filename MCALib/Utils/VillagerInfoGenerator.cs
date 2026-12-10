@@ -301,14 +301,15 @@ namespace MCALib.Utils
         /// 村検索(範囲で検索)
         /// </summary>
         /// <param name="baseRange">検索範囲</param>
-        /// <returns>ヒットした村情報</returns>
+        /// <returns>ヒットした村情報（村の中心までの距離が近い順。同じ距離の村は VillageList の順）</returns>
         public List<VillageInfo> FindVillageForTargetRange(PointRange baseRange)
         {
+            // 距離は double のまま比較する（差を int に切り捨てると、差が 1 未満の村同士の順序が決まらない）。
+            // OrderBy は安定ソートなので、同じ距離の村は VillageList の順になる
             List<VillageInfo> vid = VillageList.Where(village =>
                 baseRange.IsCollisionWithCircle(village.LeftTop, village.RightBottom)
-            ).ToList();
+            ).OrderBy(village => village.GetDistanceToVillageCenter(baseRange.Point)).ToList();
 
-            vid.Sort((v1, v2) => (int)(v1.GetDistanceToVillageCenter(baseRange.Point) - v2.GetDistanceToVillageCenter(baseRange.Point)));
             return vid;
         }
 
