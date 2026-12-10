@@ -283,6 +283,48 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Empty(found);
         }
 
+        [Fact]
+        public async Task FindVillageForTargetRange_DistanceDifferenceLessThanOne_SortsByDistance()
+        {
+            // 中心が (10, 3) の村 Alpha（距離 約 10.44）と (10, 0) の村 Beta（距離 10）。
+            // VillageList は名前順（Alpha, Beta）なので、距離の差（1 未満）を切り捨てて比較すると順序が入れ替わらない
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [], (10, 64, 3), (10, 64, 3)),
+                ("Beta", [], (10, 64, 0), (10, 64, 0)));
+            var villager = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "minecraft:farmer");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, villager)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            Assert.Equal(["Alpha", "Beta"], generator.VillageList.Select(v => v.VillageName));
+
+            var found = generator.FindVillageForTargetRange(new PointRange(0, 0, 100));
+
+            Assert.Equal(["Beta", "Alpha"], found.Select(v => v.VillageName));
+        }
+
+        [Fact]
+        public async Task FindVillageForTargetRange_SameDistance_KeepsVillageListOrder()
+        {
+            // 中心が (10, 0) の村 Alpha と (0, 10) の村 Beta は、どちらも距離 10。同じ距離の村は VillageList の順（名前順）のまま返す
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Beta", [], (0, 64, 10), (0, 64, 10)),
+                ("Alpha", [], (10, 64, 0), (10, 64, 0)));
+            var villager = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "minecraft:farmer");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, villager)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var found = generator.FindVillageForTargetRange(new PointRange(0, 0, 100));
+
+            Assert.Equal(["Alpha", "Beta"], found.Select(v => v.VillageName));
+        }
+
         // ── SelectVillagers ───────────────────────────────────────────────────
 
         [Fact]
