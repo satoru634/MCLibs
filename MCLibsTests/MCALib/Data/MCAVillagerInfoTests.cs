@@ -8,6 +8,7 @@ namespace MCLibsTests.MCALib.Data
     /// <summary>
     /// MCAVillagerInfo のテスト
     /// </summary>
+    [Collection(MCAStringsCultureCollection.Name)]
     public class MCAVillagerInfoTests
     {
         private static readonly int[] PlayerUUID = [1, 2, 3, 4];
@@ -53,7 +54,78 @@ namespace MCLibsTests.MCALib.Data
 
             var info = Create(entity);
 
+            Assert.Equal("unknown:profession", info.ProfessionId);
             Assert.Equal("未知の職業", info.Profession);
+        }
+
+        [Fact]
+        public void Constructor_VillagerNbt_SetsProfessionId()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard");
+
+            var info = Create(entity);
+
+            Assert.Equal("mca:guard", info.ProfessionId);
+        }
+
+        [Fact]
+        public void Constructor_NoVillagerData_SetsEmptyProfessionId()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("VillagerData");
+
+            var info = Create(entity);
+
+            Assert.Equal("", info.ProfessionId);
+            Assert.Equal("未知の職業", info.Profession);
+        }
+
+        // ── Profession ───────────────────────────────────────────────────────
+
+        [Theory]
+        [InlineData(null, "衛兵")]
+        [InlineData("ja", "衛兵")]
+        [InlineData("en", "Guard")]
+        public void Profession_FollowsCulture(string? culture, string expected)
+        {
+            var info = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard"));
+            using var scope = new MCAStringsCultureScope(culture);
+
+            Assert.Equal(expected, info.Profession);
+        }
+
+        [Fact]
+        public void Profession_IsNotWrittenToJson()
+        {
+            // 中間キャッシュには表示言語に依存しない職業 ID だけを保存する
+            var info = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard"));
+
+            string json = System.Text.Json.JsonSerializer.Serialize(info);
+            var loaded = System.Text.Json.JsonSerializer.Deserialize<MCAVillagerInfo>(json)!;
+
+            Assert.DoesNotContain("\"Profession\"", json);
+            Assert.Equal("mca:guard", loaded.ProfessionId);
+            Assert.Equal("衛兵", loaded.Profession);
+        }
+
+        [Fact]
+        public void CopyConstructor_CopiesProfessionId()
+        {
+            var info = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0), "mca:archer"));
+
+            var copy = new MCAVillagerInfo(info);
+
+            Assert.Equal("mca:archer", copy.ProfessionId);
+        }
+
+        // ── SearchKey ────────────────────────────────────────────────────────
+
+        [Fact]
+        public void SearchKey_IsLanguageIndependent()
+        {
+            var info = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard"));
+
+            Assert.Equal("<Gender:male><Age:Adult><HasBaby:False><Traded:False><Profession:mca:guard>", info.SearchKey);
         }
 
         [Fact]
@@ -166,6 +238,18 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal("男", summary["Gender"]);
             Assert.Equal("20", summary["Hearts"]);
             Assert.Equal("衛兵", summary["Profession"]);
+        }
+
+        [Fact]
+        public void GetSummary_English_ReturnsEnglishGenderAndProfession()
+        {
+            var info = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard", (Player, 20)));
+            using var scope = new MCAStringsCultureScope("en");
+
+            var summary = info.GetSummary(Player);
+
+            Assert.Equal("Male", summary["Gender"]);
+            Assert.Equal("Guard", summary["Profession"]);
         }
 
         [Fact]

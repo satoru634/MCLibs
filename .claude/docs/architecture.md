@@ -41,16 +41,18 @@ MCLibs.sln
 
 ### MCALib
 
-MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/minecraft-comes-alive)、名前空間 `mca`）のセーブデータとテクスチャを扱います。名前空間は `MCALib.Data` / `MCALib.Utils` です。
+MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/minecraft-comes-alive)、名前空間 `mca`）のセーブデータとテクスチャを扱います。名前空間は `MCALib.Data` / `MCALib.Utils` / `MCALib.Resources` です。
 
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
-| `Data/` | `CommonDefine` | 定数定義。職業 ID → 日本語名（バニラ・MCA・一部の他 MOD）、`EntityType`、`AgeState`（Baby=1〜Adult=5）と日本語名、性別の日本語名、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
-| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT から性別・好感度・気分・年齢・職業・交易済み・住んでいる村・服/髪・遺伝子（肌/髪の色、顔、肌の種類）・アルビノ/オッドアイ・インベントリを取得する。`GetHearts` で好感度（記録がなければ 0）、`GetSummary` で表示用の要約を返す |
+| `Data/` | `CommonDefine` | 定数定義。衛兵として数える職業 ID（`GuardProfessionIds`）、人口に数えない職業 ID（`NonResidentProfessionIds`）、`EntityType`、`AgeState`（Baby=1〜Adult=5）、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
+| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT から性別・好感度・気分・年齢・職業 ID（`ProfessionId`）・交易済み・住んでいる村・服/髪・遺伝子（肌/髪の色、顔、肌の種類）・アルビノ/オッドアイ・インベントリを取得する。職業の表示名（`Profession`）は職業 ID から表示言語で求める。`GetHearts` で好感度（記録がなければ 0）、`GetSummary` で表示用の要約を返す |
+| | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
 | | `VillageInfo` | 村の名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率 |
 | | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
 | | `VillagerSkinGenerator` | 村人の遺伝子・髪・服などの情報から 64x64 のスキン画像を合成する。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
+| `Resources/` | `MCAStrings`、`Strings.resx`（日本語・既定）、`Strings.en.resx`（英語） | MCALib が作る表示文言（職業・性別・年齢の段階の名前、進捗、エラー）。言語は `MCAStrings.Culture` で指定し、未指定（null）なら日本語。職業名のキーは `Profession_<職業 ID>`。英語はサテライトアセンブリにせず本体に埋め込む（[quirks.md](quirks.md)） |
 
 ## MCA 村・村人情報の読み込みの流れ（`VillagerInfoGenerator`）
 
@@ -59,6 +61,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
    - `level.dat` の `Data.Player.UUID` からプレイヤー UUID を取得します（シングルプレイ前提）。
    - `VillagerSkinGenerator(gameDirectory)` を作成します。MCA Reborn の jar がなければ `FileNotFoundException` になります。
 2. **村の情報の作成**（`StartGenerateInfoAll` → `InitData` → `GenerateVillageInfo`）
+   - `cache_info.json` の `SchemaVersion` が `VillagerInfoGenerator.CacheSchemaVersion` と違う（ファイルが無い場合も）ときは、`_region/` の JSON と `entities_list.json` を消して、全体を読み直します。
    - `entities_list.json`（前回処理したエンティティファイルのタイムスタンプ）を読み込みます。
    - `data/mca_villages.dat` の `data.villages` を読みます。
      - `residentNames` のキー（村人 UUID）→ 村の名前を住民リストに登録します。
@@ -68,8 +71,8 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
    - ファイルの最終更新日時が `entities_list.json` の値と異なる場合だけ、`MCRegion` で 32x32 チャンクを読み、`_region/region_<X>_<Z>.json` に中間結果を保存します。同じ場合は中間結果の JSON を読み込みます。
    - チャンクの `Entities` のうち、ID が `mca:male_villager` / `mca:female_villager` のもの、および `minecraft:boat` の `Passengers` にいる MCA 村人を `MCAVillagerInfo` にします。住民リストにあれば住んでいる村の名前を設定します（なければ `"-"`）。
 4. **村の集計**（`UpdateVillageInfo`）
-   - 村ごとに `SelectVillagers` で村人を集め、職業が「メイド」「無法者」以外を人口、「衛兵」「弓兵」を衛兵として数え、衛兵率を算出します。村の一覧は名前順に並べます。
-   - 最後に `entities_list.json` を更新します。
+   - 村ごとに `SelectVillagers` で村人を集め、職業 ID が `NonResidentProfessionIds`（無法者）以外を人口、`GuardProfessionIds`（衛兵・弓兵）を衛兵として数え、衛兵率を算出します。表示名は言語で変わるため、職業 ID で判定します。村の一覧は名前順に並べます。
+   - 最後に `entities_list.json` と `cache_info.json` を更新します。キャンセルしたときは更新しません。
 
 ### 村の検索・出力
 

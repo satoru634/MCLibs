@@ -19,6 +19,7 @@ using MCToolsCommonLib.BaseData;
 using MCToolsCommonLib.Common;
 using MCToolsCommonLib.Utils;
 using MCALib.Data;
+using MCALib.Resources;
 
 namespace MCALib.Utils
 {
@@ -27,6 +28,15 @@ namespace MCALib.Utils
     /// </summary>
     public class VillagerInfoGenerator : IDisposable
     {
+        /// <summary>
+        /// 中間キャッシュの形式のバージョン。<see cref="MCAVillagerInfo"/> などキャッシュに入る型を変えたら上げる。
+        /// </summary>
+        /// <remarks>
+        /// cache_info.json の値と違う（ファイルが無い場合も）ときは、中間キャッシュを消して全体を読み直す。
+        /// 1: 職業を表示名ではなく職業 ID（<see cref="MCAVillagerInfo.ProfessionId"/>）で保存するようにした。
+        /// </remarks>
+        public const int CacheSchemaVersion = 1;
+
         /// <summary>
         /// 村人の情報リスト
         /// </summary>
@@ -256,7 +266,7 @@ namespace MCALib.Utils
                         // 進捗状況の更新
                         count++;
                         float percentage = count / (float)entityFileList.Count;
-                        progress.Report(new ProgressInfo((int)(percentage * 100.0F), $"Check chunk... {count} / {entityFileList.Count} ({percentage.ToString("P")})"));
+                        progress.Report(new ProgressInfo((int)(percentage * 100.0F), MCAStrings.Format("Progress_CheckChunk", count, entityFileList.Count, percentage.ToString("P"))));
                     }
 
                     UpdateVillageInfo();
@@ -265,12 +275,12 @@ namespace MCALib.Utils
                 catch (OperationCanceledException)
                 {
                     // 処理がキャンセルされた場合
-                    progress.Report(new ProgressInfo(0, "処理をキャンセルしました。"));
+                    progress.Report(new ProgressInfo(0, MCAStrings.Get("Progress_Canceled")));
                     return;
                 }
             }
 
-            progress.Report(new ProgressInfo(100, "処理が完了しました。"));
+            progress.Report(new ProgressInfo(100, MCAStrings.Get("Progress_Completed")));
             return;
         }
 
@@ -511,6 +521,14 @@ namespace MCALib.Utils
         {
             _entitiesList.Clear();
             string entitiesListPath = Path.Combine(_outputBasePath, "entities_list.json");
+
+            // 中間キャッシュの形式が古い（cache_info.json が無い場合も）ときは、キャッシュを消して全体を読み直す
+            if (ReadCacheInfo().SchemaVersion != CacheSchemaVersion)
+            {
+                ClearIntermediateCache(entitiesListPath);
+                return;
+            }
+
             if (File.Exists(entitiesListPath))
             {
                 _entitiesList = CommonLib.ReadJson<Dictionary<string, string>>(entitiesListPath);
@@ -527,6 +545,62 @@ namespace MCALib.Utils
         {
             string entitiesListPath = Path.Combine(_outputBasePath, "entities_list.json");
             CommonLib.WriteJson(entitiesListPath, entitiesList);
+
+            // 中間キャッシュを今の形式で書き終えたことを記録する
+            CommonLib.WriteJson(GetCacheInfoPath(), new CacheInfo { SchemaVersion = CacheSchemaVersion });
+            return;
+        }
+
+        /// <summary>
+        /// cache_info.json のパスを取得する
+        /// </summary>
+        /// <returns>cache_info.json のパス</returns>
+        private string GetCacheInfoPath()
+        {
+            return Path.Combine(_outputBasePath, "cache_info.json");
+        }
+
+        /// <summary>
+        /// 中間キャッシュの情報を読み込む（ファイルが無い、または読めない場合はバージョン 0）
+        /// </summary>
+        /// <returns>中間キャッシュの情報</returns>
+        private CacheInfo ReadCacheInfo()
+        {
+            string cacheInfoPath = GetCacheInfoPath();
+            if (!File.Exists(cacheInfoPath))
+            {
+                return new CacheInfo();
+            }
+
+            try
+            {
+                return CommonLib.ReadJson<CacheInfo>(cacheInfoPath) ?? new CacheInfo();
+            }
+            catch (JsonException)
+            {
+                return new CacheInfo();
+            }
+        }
+
+        /// <summary>
+        /// 中間キャッシュ（_region/ の JSON と entities_list.json）を消す
+        /// </summary>
+        /// <param name="entitiesListPath">entities_list.json のパス</param>
+        private void ClearIntermediateCache(string entitiesListPath)
+        {
+            if (Directory.Exists(_regionResultBasePath))
+            {
+                foreach (string regionCache in Directory.GetFiles(_regionResultBasePath, "*.json"))
+                {
+                    File.Delete(regionCache);
+                }
+            }
+
+            if (File.Exists(entitiesListPath))
+            {
+                File.Delete(entitiesListPath);
+            }
+
             return;
         }
 
@@ -686,13 +760,14 @@ namespace MCALib.Utils
             {
                 // 村人集計
                 List<MCAVillagerInfo> villageFilter = SelectVillagers(vid);
+                // 職業の表示名は表示言語で変わるため、職業 ID で判定する
                 List<MCAVillagerInfo> mcaVillagers = villageFilter.Where(villager =>
-                    villager.Profession != "メイド" && villager.Profession != "無法者").ToList();
+                    !CommonDefine.NonResidentProfessionIds.Contains(villager.ProfessionId)).ToList();
 
                 // 人口取得
                 vid.Population = mcaVillagers.Count;
                 vid.Guards = mcaVillagers.Where(villager =>
-                    villager.Profession == "衛兵" || villager.Profession == "弓兵").Count();
+                    CommonDefine.GuardProfessionIds.Contains(villager.ProfessionId)).Count();
                 if (vid.Population > 0)
                 {
                     vid.GuardRate = (vid.Guards / (float)vid.Population).ToString("P");

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- 職業（キーは Profession_<職業 ID>） -->
+  <data name="Profession_minecraft:none" xml:space="preserve"><value>Unemployed</value></data>
+  <data name="Profession_minecraft:farmer" xml:space="preserve"><value>Farmer</value></data>
+  <data name="Profession_minecraft:fisherman" xml:space="preserve"><value>Fisherman</value></data>
+  <data name="Profession_minecraft:shepherd" xml:space="preserve"><value>Shepherd</value></data>
+  <data name="Profession_minecraft:fletcher" xml:space="preserve"><value>Fletcher</value></data>
+  <data name="Profession_minecraft:librarian" xml:space="preserve"><value>Librarian</value></data>
+  <data name="Profession_minecraft:cartographer" xml:space="preserve"><value>Cartographer</value></data>
+  <data name="Profession_minecraft:cleric" xml:space="preserve"><value>Cleric</value></data>
+  <data name="Profession_minecraft:armorer" xml:space="preserve"><value>Armorer</value></data>
+  <data name="Profession_minecraft:weaponsmith" xml:space="preserve"><value>Weaponsmith</value></data>
+  <data name="Profession_minecraft:toolsmith" xml:space="preserve"><value>Toolsmith</value></data>
+  <data name="Profession_minecraft:butcher" xml:space="preserve"><value>Butcher</value></data>
+  <data name="Profession_minecraft:leatherworker" xml:space="preserve"><value>Leatherworker</value></data>
+  <data name="Profession_minecraft:mason" xml:space="preserve"><value>Mason</value></data>
+  <data name="Profession_minecraft:nitwit" xml:space="preserve"><value>Nitwit</value></data>
+  <data name="Profession_mca:none" xml:space="preserve"><value>Unemployed</value></data>
+  <data name="Profession_mca:outlaw" xml:space="preserve"><value>Outlaw</value></data>
+  <data name="Profession_mca:jeweler" xml:space="preserve"><value>Jeweler</value></data>
+  <data name="Profession_mca:pillager" xml:space="preserve"><value>Pillager</value></data>
+  <data name="Profession_mca:miner" xml:space="preserve"><value>Miner</value></data>
+  <data name="Profession_mca:baker" xml:space="preserve"><value>Baker</value></data>
+  <data name="Profession_mca:guard" xml:space="preserve"><value>Guard</value></data>
+  <data name="Profession_mca:warrior" xml:space="preserve"><value>Warrior</value></data>
+  <data name="Profession_mca:archer" xml:space="preserve"><value>Archer</value></data>
+  <data name="Profession_mca:adventurer" xml:space="preserve"><value>Adventurer</value></data>
+  <data name="Profession_mca:mercenary" xml:space="preserve"><value>Mercenary</value></data>
+  <data name="Profession_mca:cultist" xml:space="preserve"><value>Cultist</value></data>
+  <data name="Profession_mca:child" xml:space="preserve"><value>Child</value></data>
+  <data name="Profession_chefsdelight:delightcook" xml:space="preserve"><value>Cook</value></data>
+  <data name="Profession_chefsdelight:delightchef" xml:space="preserve"><value>Chef</value></data>
+  <data name="Profession_morevillagers:oceanographer" xml:space="preserve"><value>Oceanographer</value></data>
+  <data name="Profession_morevillagers:netherian" xml:space="preserve"><value>Netherian</value></data>
+  <data name="Profession_morevillagers:woodworker" xml:space="preserve"><value>Woodworker</value></data>
+  <data name="Profession_morevillagers:enderian" xml:space="preserve"><value>Enderian</value></data>
+  <data name="Profession_morevillagers:engineer" xml:space="preserve"><value>Engineer</value></data>
+  <data name="Profession_morevillagers:florist" xml:space="preserve"><value>Florist</value></data>
+  <data name="Profession_morevillagers:hunter" xml:space="preserve"><value>Hunter</value></data>
+  <data name="Profession_morevillagers:miner" xml:space="preserve"><value>Miner</value></data>
+  <data name="Profession_villagersplus:alchemist" xml:space="preserve"><value>Alchemist</value></data>
+  <data name="Profession_villagersplus:occultist" xml:space="preserve"><value>Occultist</value></data>
+  <data name="Profession_villagersplus:oceanographer" xml:space="preserve"><value>Oceanographer</value></data>
+  <data name="Profession_villagersplus:horticulturist" xml:space="preserve"><value>Horticulturist</value></data>
+  <data name="Profession_brewery:brewer" xml:space="preserve"><value>Brewer</value></data>
+  <data name="Profession_Unknown" xml:space="preserve"><value>Unknown profession</value></data>
+
+  <!-- 性別（キーは Gender_<性別>） -->
+  <data name="Gender_male" xml:space="preserve"><value>Male</value></data>
+  <data name="Gender_female" xml:space="preserve"><value>Female</value></data>
+
+  <!-- 年齢の段階（キーは AgeState_<段階>） -->
+  <data name="AgeState_Baby" xml:space="preserve"><value>Baby</value></data>
+  <data name="AgeState_Toddler" xml:space="preserve"><value>Toddler</value></data>
+  <data name="AgeState_Child" xml:space="preserve"><value>Child</value></data>
+  <data name="AgeState_Teen" xml:space="preserve"><value>Teen</value></data>
+  <data name="AgeState_Adult" xml:space="preserve"><value>Adult</value></data>
+
+  <!-- 進捗 -->
+  <data name="Progress_CheckChunk" xml:space="preserve"><value>Checking chunks... {0} / {1} ({2})</value></data>
+  <data name="Progress_Canceled" xml:space="preserve"><value>Canceled.</value></data>
+  <data name="Progress_Completed" xml:space="preserve"><value>Completed.</value></data>
+
+  <!-- エラー -->
+  <data name="Error_McaNotFound" xml:space="preserve"><value>MCA Reborn was not found.</value></data>
+</root>

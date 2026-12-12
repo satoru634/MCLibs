@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 using MCToolsCommonLib.BaseData;
 using MCToolsCommonLib.Common;
+using MCALib.Resources;
 
 namespace MCALib.Data
 {
@@ -44,9 +45,18 @@ namespace MCALib.Data
         public bool HasBaby { get; set; }
 
         /// <summary>
-        /// 職業
+        /// 職業 ID（例: "mca:guard"。読み取れなかった場合は空文字）
         /// </summary>
-        public string Profession { get; set; }
+        public string ProfessionId { get; set; }
+
+        /// <summary>
+        /// 職業の表示名（<see cref="MCAStrings.Culture"/> の言語。知らない職業は「未知の職業」）
+        /// </summary>
+        /// <remarks>
+        /// 表示言語で変わるため、中間キャッシュ（JSON）には保存しない。CSV には出力する。
+        /// </remarks>
+        [JsonIgnore]
+        public string Profession => MCAStrings.GetProfessionName(ProfessionId);
 
         /// <summary>
         /// 村人と交易済みかどうか
@@ -138,7 +148,7 @@ namespace MCALib.Data
             Mood = 15;
             Age =  CommonDefine.AgeState.Adult;
             HasBaby = false;
-            Profession = "";
+            ProfessionId = "";
             Traded = false;
             ResidenceVillageName = "-";
             Clothes = "-";
@@ -168,7 +178,7 @@ namespace MCALib.Data
             Mood = info.Mood;
             Age = info.Age;
             HasBaby = info.HasBaby;
-            Profession = info.Profession;
+            ProfessionId = info.ProfessionId;
             Traded = info.Traded;
             ResidenceVillageName = info.ResidenceVillageName;
             Clothes = info.Clothes;
@@ -260,7 +270,7 @@ namespace MCALib.Data
             Dictionary<string, string> summary = new Dictionary<string, string>
             {
                 { "VillagerName", Name },
-                { "Gender", CommonDefine.GenderString[Gender] },
+                { "Gender", MCAStrings.GetGenderName(Gender) },
                 { "UUID", UUID },
                 { "Hearts", GetHearts(playerUUID).ToString() },
                 { "Mood", Mood.ToString() },
@@ -295,14 +305,14 @@ namespace MCALib.Data
             HasBaby = entity["hasBaby"].IntValue == 1 ? true : false;
             Traded = entity["Xp"].IntValue > 0 ? true : false;
 
-            // 村人の職業を取得
+            // 村人の職業 ID を取得（表示名は Profession で表示言語に合わせて求める）
             try
             {
-                Profession = CommonDefine.VillagerProfession[entity["VillagerData"]["profession"].StringValue];
+                ProfessionId = entity["VillagerData"]["profession"].StringValue ?? "";
             }
             catch
             {
-                Profession = "未知の職業";
+                ProfessionId = "";
             }
 
             // 村人のスキンに関する情報を取得
@@ -354,13 +364,16 @@ namespace MCALib.Data
         /// <summary>
         /// 村人の検索キーを生成する。
         /// </summary>
+        /// <remarks>
+        /// 中間キャッシュに保存されるため、表示言語に依存しない値（年齢の段階の名前、職業 ID）で作る。
+        /// </remarks>
         private void GenerateSearchKey()
         {
             SearchKey = $"<Gender:{Gender}>";
-            SearchKey += $"<Age:{CommonDefine.AgeStateString[Age]}>";
+            SearchKey += $"<Age:{Age}>";
             SearchKey += $"<HasBaby:{HasBaby}>";
             SearchKey += $"<Traded:{Traded}>";
-            SearchKey += $"<Profession:{Profession}>";
+            SearchKey += $"<Profession:{ProfessionId}>";
             return;
         }
 

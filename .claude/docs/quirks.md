@@ -13,12 +13,15 @@
 
 - MCA の村人はエンティティ ID `mca:male_villager` / `mca:female_villager`、村の情報は `<ワールド>/data/mca_villages.dat` にある前提です。NBT のキー（`villagerName`、`gender`、`memories`、`ageState`、`gene_*`、`hair_color_*`、`traits` など）は MCA Reborn の保存形式に依存します。MCA 側で形式が変わると読み込みに失敗します。
 - 乗り物に乗った村人は `minecraft:boat` の `Passengers` だけを見ています（1.21.2 以降の木材別のボート ID や、他の乗り物は対象外）。
-- `MCAVillagerInfo.Profession` には職業 ID ではなく `CommonDefine.VillagerProfession` の日本語名が入ります（未登録の ID は「未知の職業」）。人口・衛兵の集計（`UpdateVillageInfo`）もこの日本語名（「衛兵」「弓兵」「メイド」「無法者」）で判定しているため、日本語名を変える場合は集計側も合わせてください。なお「メイド」は職業定義に存在しません。
+- 職業は `MCAVillagerInfo.ProfessionId`（職業 ID）で持ち、`Profession`（表示名）は `MCAStrings.GetProfessionName` で表示言語に合わせて毎回求めます（未登録の ID は「未知の職業」）。`Profession` は JSON に保存しません（`[JsonIgnore]`）が、CSV には出力します。人口・衛兵の集計は職業 ID で判定します。職業を足すときは、`Strings.resx` と `Strings.en.resx` の両方に `Profession_<職業 ID>` を足してください。
+- MCALib の表示文言の言語は `MCAStrings.Culture`（静的プロパティ）で決まり、未指定（null）なら日本語です。OS やスレッドの UI カルチャには従いません。村人情報の生成は別スレッドで動くため、スレッドのカルチャではなく静的プロパティにしています。利用側ツールは表示言語を変えたときにこのプロパティも設定してください。
+- MCALib の英語のリソース（`Strings.en.resx`）は、サテライトアセンブリ（`en/MCALib.resources.dll`）にせず MCALib 本体に埋め込んでいます（MCALib.csproj の `WithCulture="false"`）。利用側ツールが Costura.Fody で MCALib を exe に埋め込むと、バイト列から読み込まれた MCALib からはサテライトアセンブリが読めず、英語にならなかったためです。そのため `MCAStrings` は `ResourceManager` のカルチャによるフォールバックを使わず、`ResourceManager`（日本語）と `EnglishResourceManager`（英語）を引き分けます。言語を足すときも同じ形にしてください。
 - 好感度（`Hearts`）はプレイヤー UUID をキーにした辞書ですが、取得するのは `level.dat` のプレイヤー（シングルプレイのプレイヤー）1人分だけです。そのプレイヤーとの記憶（`memories`）がない村人は辞書に登録されないため、値は `GetHearts` で取得してください（記録がなければ 0）。
 - `MCAVillagerInfoMap` はコンストラクタに引数があるため、`CommonLib.WriteCsv<T, TMap>`（`RegisterClassMap<TMap>()` で引数なしのコンストラクタを使う）では出力できません。`CommonLib.WriteCsv(path, data, new MCAVillagerInfoMap(playerUUID))` を使ってください。また、CsvHelper の `Map` には辞書のインデクサー（`m => m.Hearts[uuid]`）を書けないため、好感度の列は `Convert` で出力しています。
 - アルビノの村人は `Albinism = 0.1` とし、カラーマップの参照位置を 0.1 倍にして色を薄くしています（通常は 1.0）。
 - `VillagerSkinGenerator` は MCA の jar を言語 `ja-jp` 固定で開きます。
-- 中間結果（`_region/region_<X>_<Z>.json`）と `entities_list.json` を使って、更新日時が変わったエンティティファイルだけ再処理します。出力先の `_region/` だけを消すと、未更新のファイルの中間結果が読めず例外になります。消す場合は `entities_list.json` も一緒に消してください。
+- 中間結果（`_region/region_<X>_<Z>.json`）と `entities_list.json` を使って、更新日時が変わったエンティティファイルだけ再処理します。出力先の `_region/` だけを消すと、未更新のファイルの中間結果が読めず例外になります。消す場合は `entities_list.json` も一緒に消してください（`cache_info.json` を消すと、次の読み込みで中間キャッシュ全体を作り直します）。
+- **`MCAVillagerInfo` など中間キャッシュに入る型を変えたら、`VillagerInfoGenerator.CacheSchemaVersion` を上げてください。** 上げないと、古い形式のキャッシュがそのまま読まれ、新しい項目が空になります。
 
 ## 前提としているパス構成
 

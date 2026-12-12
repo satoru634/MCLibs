@@ -10,6 +10,7 @@ namespace MCLibsTests.MCALib.Utils
     /// <summary>
     /// VillagerInfoGenerator のテスト
     /// </summary>
+    [Collection(MCAStringsCultureCollection.Name)]
     public class VillagerInfoGeneratorTests : IDisposable
     {
         private const string WorldName = "World";
@@ -228,6 +229,106 @@ namespace MCLibsTests.MCALib.Utils
             await generator.StartGenerateInfoAll(progress);
 
             Assert.Equal(100, progress.Reports.Last().ProgressValue);
+        }
+
+        [Theory]
+        [InlineData(null, "チャンクを確認中... 1 / 1", "処理が完了しました。")]
+        [InlineData("en", "Checking chunks... 1 / 1", "Completed.")]
+        public async Task StartGenerateInfoAll_ReportsTextInCulture(string? culture, string checkPrefix, string completed)
+        {
+            CreateWorld();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            var progress = new ProgressRecorder();
+            using var scope = new MCAStringsCultureScope(culture);
+
+            await generator.StartGenerateInfoAll(progress);
+
+            Assert.StartsWith(checkPrefix, progress.Reports.First().ProgressText);
+            Assert.Equal(completed, progress.Reports.Last().ProgressText);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_English_CountsGuardsByProfessionId()
+        {
+            // 職業の表示名が英語になっても、衛兵の集計は変わらない
+            using var scope = new MCAStringsCultureScope("en");
+
+            using var generator = await CreateGeneratedAsync();
+
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal(2, village.Population);
+            Assert.Equal(1, village.Guards);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_Outlaw_IsNotCountedAsPopulation()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [TestMCA.ToUUIDString(ResidentUUID), TestMCA.ToUUIDString(WandererUUID)], (0, 60, 0), (10, 70, 10)));
+            var archer = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:archer");
+            var outlaw = TestMCA.CreateVillagerNbt(WandererUUID, (8, 64, 8), "mca:outlaw");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, archer, outlaw)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal(1, village.Population);
+            Assert.Equal(1, village.Guards);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_WritesCacheInfo()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var cacheInfo = CommonLib.ReadJson<CacheInfo>(Path.Combine(OutputBasePath, WorldName, "cache_info.json"));
+            Assert.Equal(VillagerInfoGenerator.CacheSchemaVersion, cacheInfo.SchemaVersion);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task StartGenerateInfoAll_OldCache_RegeneratesFromEntities(bool writeOldVersion)
+        {
+            // 職業 ID を保存していなかった頃のキャッシュ（cache_info.json が無い、または古い版）は使わずに読み直す
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = Path.Combine(OutputBasePath, WorldName);
+            string cacheInfoPath = Path.Combine(outputPath, "cache_info.json");
+            File.Delete(cacheInfoPath);
+            if (writeOldVersion)
+            {
+                CommonLib.WriteJson(cacheInfoPath, new CacheInfo { SchemaVersion = VillagerInfoGenerator.CacheSchemaVersion - 1 });
+            }
+
+            string regionCachePath = Path.Combine(outputPath, "_region", "region_0_0.json");
+            File.WriteAllText(regionCachePath, """[ { "UUID": "old", "Name": "Old", "Profession": "衛兵" } ]""");
+            File.WriteAllText(Path.Combine(outputPath, "_region", "region_9_9.json"), "[]");
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(3, generator.VillagerList.Count);
+            Assert.DoesNotContain(generator.VillagerList, v => v.UUID == "old");
+            var resident = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(ResidentUUID));
+            Assert.Equal("mca:guard", resident.ProfessionId);
+            Assert.False(File.Exists(Path.Combine(outputPath, "_region", "region_9_9.json")));
+            Assert.Equal(VillagerInfoGenerator.CacheSchemaVersion, CommonLib.ReadJson<CacheInfo>(cacheInfoPath).SchemaVersion);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_CurrentCache_ReusesRegionCache()
+        {
+            // 形式が今のキャッシュは、エンティティのファイルが変わっていなければそのまま使う
+            using var generator = await CreateGeneratedAsync();
+            string regionCachePath = Path.Combine(OutputBasePath, WorldName, "_region", "region_0_0.json");
+            File.WriteAllText(regionCachePath, """[ { "UUID": "cached", "Name": "Cached", "ProfessionId": "mca:guard" } ]""");
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal("cached", Assert.Single(generator.VillagerList).UUID);
         }
 
         // ── FindVillage / FindVillageForTargetRange ───────────────────────────

@@ -21,4 +21,11 @@
     <ProjectReference Include="..\MCToolsCommonLib\MCToolsCommonLib.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 英語の文言はサテライトアセンブリ（en/MCALib.resources.dll）にせず、MCALib 本体に埋め込む。
+         利用側ツールが Costura.Fody で MCALib を exe に埋め込むと、バイト列から読み込まれた MCALib からはサテライトアセンブリが見つからないため。
+         MCAStrings が表示言語に合わせて Strings / Strings.en を引き分ける。 -->
+    <EmbeddedResource Update="Resources\Strings.en.resx" WithCulture="false" LogicalName="MCALib.Resources.Strings.en.resources" />
+  </ItemGroup>
+
 </Project>

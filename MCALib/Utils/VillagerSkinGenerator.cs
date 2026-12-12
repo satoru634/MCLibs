@@ -14,6 +14,7 @@ using System.IO.Compression;
 using MCToolsCommonLib.Common;
 using MCToolsCommonLib.Util;
 using MCALib.Data;
+using MCALib.Resources;
 using MCToolsCommonLib.Utils;
 
 namespace MCALib.Utils
@@ -81,7 +82,7 @@ namespace MCALib.Utils
             string mcaModPath = _modCollector.GetModPath("mca");
             if (mcaModPath == "")
             {
-                throw new FileNotFoundException("MCA Rebornが見つかりません。");
+                throw new FileNotFoundException(MCAStrings.Get("Error_McaNotFound"));
             }
 
             _jarLoader = new JarLoader(mcaModPath, "ja-jp");
