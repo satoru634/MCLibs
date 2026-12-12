@@ -47,6 +47,7 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 | `TestJson` | JSON 文字列を `object`（`JsonElement`）に変換する。モデル系クラスのコンストラクタ引数の作成に使う |
 | `TestRegion` | リージョンファイル（.mca）の作成。チャンクごとに座標・圧縮形式・NBT を指定する |
 | `TestMCA` | MCA Reborn のダミー jar（mods.toml・カラーマップ・スキン用テクスチャ）、`level.dat`、`mca_villages.dat`、村人のエンティティ NBT、エンティティのチャンク NBT の作成 |
+| `MCAStringsCultureScope`、`MCAStringsCultureCollection` | テスト中だけ `MCAStrings.Culture`（MCALib の表示言語）を切り替えて戻す。表示言語は静的な状態のため、切り替えるテストクラスには `[Collection(MCAStringsCultureCollection.Name)]` を付けて並列実行しない。日本語の文言を確かめるテストは、既定（未指定＝日本語）を前提にしてよい |
 
 ## 補足
 

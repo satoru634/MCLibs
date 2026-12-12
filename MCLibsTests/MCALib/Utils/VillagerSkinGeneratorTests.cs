@@ -10,6 +10,7 @@ namespace MCLibsTests.MCALib.Utils
     /// <summary>
     /// VillagerSkinGenerator のテスト
     /// </summary>
+    [Collection(MCAStringsCultureCollection.Name)]
     public class VillagerSkinGeneratorTests : IDisposable
     {
         private readonly TempDirectory _temp = new TempDirectory();
@@ -59,6 +60,19 @@ namespace MCLibsTests.MCALib.Utils
             Directory.CreateDirectory(Path.Combine(GameDirectory, "mods"));
 
             Assert.Throws<FileNotFoundException>(() => new VillagerSkinGenerator(GameDirectory));
+        }
+
+        [Theory]
+        [InlineData(null, "MCA Rebornが見つかりません。")]
+        [InlineData("en", "MCA Reborn was not found.")]
+        public void Constructor_NoMcaMod_MessageIsInCulture(string? culture, string expected)
+        {
+            Directory.CreateDirectory(Path.Combine(GameDirectory, "mods"));
+            using var scope = new MCAStringsCultureScope(culture);
+
+            var ex = Assert.Throws<FileNotFoundException>(() => new VillagerSkinGenerator(GameDirectory));
+
+            Assert.Equal(expected, ex.Message);
         }
 
         // ── GenerateSkinFileName ──────────────────────────────────────────────

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- 職業（キーは Profession_<職業 ID>） -->
+  <data name="Profession_minecraft:none" xml:space="preserve"><value>無職</value></data>
+  <data name="Profession_minecraft:farmer" xml:space="preserve"><value>農民</value></data>
+  <data name="Profession_minecraft:fisherman" xml:space="preserve"><value>釣り人</value></data>
+  <data name="Profession_minecraft:shepherd" xml:space="preserve"><value>羊飼い</value></data>
+  <data name="Profession_minecraft:fletcher" xml:space="preserve"><value>矢師</value></data>
+  <data name="Profession_minecraft:librarian" xml:space="preserve"><value>司書</value></data>
+  <data name="Profession_minecraft:cartographer" xml:space="preserve"><value>製図家</value></data>
+  <data name="Profession_minecraft:cleric" xml:space="preserve"><value>聖職者</value></data>
+  <data name="Profession_minecraft:armorer" xml:space="preserve"><value>防具鍛冶</value></data>
+  <data name="Profession_minecraft:weaponsmith" xml:space="preserve"><value>武器鍛冶</value></data>
+  <data name="Profession_minecraft:toolsmith" xml:space="preserve"><value>道具鍛冶</value></data>
+  <data name="Profession_minecraft:butcher" xml:space="preserve"><value>肉屋</value></data>
+  <data name="Profession_minecraft:leatherworker" xml:space="preserve"><value>革細工師</value></data>
+  <data name="Profession_minecraft:mason" xml:space="preserve"><value>石工</value></data>
+  <data name="Profession_minecraft:nitwit" xml:space="preserve"><value>ニート</value></data>
+  <data name="Profession_mca:none" xml:space="preserve"><value>無職</value></data>
+  <data name="Profession_mca:outlaw" xml:space="preserve"><value>無法者</value></data>
+  <data name="Profession_mca:jeweler" xml:space="preserve"><value>宝石商</value></data>
+  <data name="Profession_mca:pillager" xml:space="preserve"><value>略奪者</value></data>
+  <data name="Profession_mca:miner" xml:space="preserve"><value>坑夫</value></data>
+  <data name="Profession_mca:baker" xml:space="preserve"><value>パン屋</value></data>
+  <data name="Profession_mca:guard" xml:space="preserve"><value>衛兵</value></data>
+  <data name="Profession_mca:warrior" xml:space="preserve"><value>戦士</value></data>
+  <data name="Profession_mca:archer" xml:space="preserve"><value>弓兵</value></data>
+  <data name="Profession_mca:adventurer" xml:space="preserve"><value>冒険家</value></data>
+  <data name="Profession_mca:mercenary" xml:space="preserve"><value>傭兵</value></data>
+  <data name="Profession_mca:cultist" xml:space="preserve"><value>カルト信者</value></data>
+  <data name="Profession_mca:child" xml:space="preserve"><value>子ども</value></data>
+  <data name="Profession_chefsdelight:delightcook" xml:space="preserve"><value>料理人</value></data>
+  <data name="Profession_chefsdelight:delightchef" xml:space="preserve"><value>シェフ</value></data>
+  <data name="Profession_morevillagers:oceanographer" xml:space="preserve"><value>海洋学者</value></data>
+  <data name="Profession_morevillagers:netherian" xml:space="preserve"><value>怪異学者</value></data>
+  <data name="Profession_morevillagers:woodworker" xml:space="preserve"><value>林業家</value></data>
+  <data name="Profession_morevillagers:enderian" xml:space="preserve"><value>エンド研究家</value></data>
+  <data name="Profession_morevillagers:engineer" xml:space="preserve"><value>エンジニア</value></data>
+  <data name="Profession_morevillagers:florist" xml:space="preserve"><value>花屋</value></data>
+  <data name="Profession_morevillagers:hunter" xml:space="preserve"><value>猟師</value></data>
+  <data name="Profession_morevillagers:miner" xml:space="preserve"><value>鉱夫</value></data>
+  <data name="Profession_villagersplus:alchemist" xml:space="preserve"><value>錬金術師</value></data>
+  <data name="Profession_villagersplus:occultist" xml:space="preserve"><value>オカルティスト</value></data>
+  <data name="Profession_villagersplus:oceanographer" xml:space="preserve"><value>海洋学者</value></data>
+  <data name="Profession_villagersplus:horticulturist" xml:space="preserve"><value>園芸家</value></data>
+  <data name="Profession_brewery:brewer" xml:space="preserve"><value>醸造家</value></data>
+  <data name="Profession_Unknown" xml:space="preserve"><value>未知の職業</value></data>
+
+  <!-- 性別（キーは Gender_<性別>） -->
+  <data name="Gender_male" xml:space="preserve"><value>男</value></data>
+  <data name="Gender_female" xml:space="preserve"><value>女</value></data>
+
+  <!-- 年齢の段階（キーは AgeState_<段階>） -->
+  <data name="AgeState_Baby" xml:space="preserve"><value>赤ちゃん</value></data>
+  <data name="AgeState_Toddler" xml:space="preserve"><value>幼児</value></data>
+  <data name="AgeState_Child" xml:space="preserve"><value>子供</value></data>
+  <data name="AgeState_Teen" xml:space="preserve"><value>思春期</value></data>
+  <data name="AgeState_Adult" xml:space="preserve"><value>大人</value></data>
+
+  <!-- 進捗 -->
+  <data name="Progress_CheckChunk" xml:space="preserve"><value>チャンクを確認中... {0} / {1} ({2})</value></data>
+  <data name="Progress_Canceled" xml:space="preserve"><value>処理をキャンセルしました。</value></data>
+  <data name="Progress_Completed" xml:space="preserve"><value>処理が完了しました。</value></data>
+
+  <!-- エラー -->
+  <data name="Error_McaNotFound" xml:space="preserve"><value>MCA Rebornが見つかりません。</value></data>
+</root>

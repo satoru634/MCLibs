@@ -12,54 +12,17 @@ namespace MCALib.Data
     public class CommonDefine
     {
         /// <summary>
-        /// 村人の職業定義
+        /// 衛兵として数える職業 ID（村の衛兵数・衛兵率の集計に使う）
         /// </summary>
-        public static readonly Dictionary<string, string> VillagerProfession = new Dictionary<string, string>()
-        {
-            {"minecraft:none", "無職"},
-            {"minecraft:farmer", "農民"},
-            {"minecraft:fisherman", "釣り人"},
-            {"minecraft:shepherd", "羊飼い"},
-            {"minecraft:fletcher", "矢師"},
-            {"minecraft:librarian", "司書"},
-            {"minecraft:cartographer", "製図家"},
-            {"minecraft:cleric", "聖職者"},
-            {"minecraft:armorer", "防具鍛冶"},
-            {"minecraft:weaponsmith", "武器鍛冶"},
-            {"minecraft:toolsmith", "道具鍛冶"},
-            {"minecraft:butcher", "肉屋"},
-            {"minecraft:leatherworker", "革細工師"},
-            {"minecraft:mason", "石工"},
-            {"minecraft:nitwit", "ニート"},
-            {"mca:none", "無職"},
-            {"mca:outlaw", "無法者"},
-            {"mca:jeweler", "宝石商"},
-            {"mca:pillager", "略奪者"},
-            {"mca:miner", "坑夫"},
-            {"mca:baker", "パン屋"},
-            {"mca:guard", "衛兵"},
-            {"mca:warrior", "戦士"},
-            {"mca:archer", "弓兵"},
-            {"mca:adventurer", "冒険家"},
-            {"mca:mercenary", "傭兵"},
-            {"mca:cultist", "カルト信者"},
-            {"mca:child", "子ども"},
-            {"chefsdelight:delightcook", "料理人"},
-            {"chefsdelight:delightchef", "シェフ"},
-            {"morevillagers:oceanographer", "海洋学者"},
-            {"morevillagers:netherian", "怪異学者"},
-            {"morevillagers:woodworker", "林業家"},
-            {"morevillagers:enderian", "エンド研究家"},
-            {"morevillagers:engineer", "エンジニア"},
-            {"morevillagers:florist", "花屋"},
-            {"morevillagers:hunter", "猟師"},
-            {"morevillagers:miner", "鉱夫"},
-            {"villagersplus:alchemist", "錬金術師"},
-            {"villagersplus:occultist", "オカルティスト"},
-            {"villagersplus:oceanographer", "海洋学者"},
-            {"villagersplus:horticulturist", "園芸家"},
-            {"brewery:brewer", "醸造家"}
-        };
+        /// <remarks>
+        /// 職業の表示名は表示言語で変わるため、集計には職業 ID を使う。表示名は <see cref="Resources.MCAStrings.GetProfessionName"/> で取得する。
+        /// </remarks>
+        public static readonly IReadOnlySet<string> GuardProfessionIds = new HashSet<string> { "mca:guard", "mca:archer" };
+
+        /// <summary>
+        /// 村の人口に数えない職業 ID（無法者）
+        /// </summary>
+        public static readonly IReadOnlySet<string> NonResidentProfessionIds = new HashSet<string> { "mca:outlaw" };
 
         /// <summary>
         /// エンティティの種類定義
@@ -81,27 +44,6 @@ namespace MCALib.Data
             Teen = 4,
             Adult = 5
         }
-
-        /// <summary>
-        /// 性別定義
-        /// </summary>
-        public static readonly Dictionary<string, string> GenderString = new Dictionary<string, string>
-        {
-            {"male", "男"},
-            {"female", "女"}
-        };
-
-        /// <summary>
-        /// 年齢状態の文字列表現定義
-        /// </summary>
-        public static readonly Dictionary<AgeState, string> AgeStateString = new Dictionary<AgeState, string>
-        {
-            {AgeState.Baby, "赤ちゃん"},
-            {AgeState.Toddler, "幼児"},
-            {AgeState.Child, "子供"},
-            {AgeState.Teen, "思春期"},
-            {AgeState.Adult, "大人"}
-        };
 
         /// <summary>
         /// スキンの各部位の位置定義
