@@ -1,28 +1,32 @@
-﻿using CsvHelper.Configuration;
-using fNbt;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
+﻿using fNbt;
+using System.IO;
 using System.Text.Json.Serialization;
-using System.Threading.Tasks;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 using MCToolsCommonLib.BaseData;
 using MCToolsCommonLib.Common;
 using MCALib.Resources;
+using MCALib.Utils.Format;
 
 namespace MCALib.Data
 {
     /// <summary>
     /// MCA村人情報クラス
     /// </summary>
+    /// <remarks>
+    /// NBT は読み込み時に C 形式（MCA 7.7.x の形式）へ変換し（<see cref="McaEntityNormalizer"/>）、C 形式のキーだけを読む。
+    /// MCA のキーが無いときは MCA の既定値を使い、例外にしない。
+    /// 中間キャッシュ（JSON）に保存されるため、項目を変えたら <see cref="Utils.VillagerInfoGenerator.CacheSchemaVersion"/> を上げる。
+    /// </remarks>
     public class MCAVillagerInfo : EntityInfoBase
     {
         /// <summary>
-        /// 性別
+        /// 性別（"male" / "female"）
         /// </summary>
         public string Gender { get; set; }
+
+        /// <summary>
+        /// プレイヤーごとのあだ名（プレイヤーの UUID → あだ名。C 形式のみ）
+        /// </summary>
+        public Dictionary<string, string> Nicknames { get; set; }
 
         /// <summary>
         /// 好感度
@@ -40,9 +44,19 @@ namespace MCALib.Data
         public CommonDefine.AgeState Age { get; set; }
 
         /// <summary>
-        /// 赤ちゃんを持っているかどうか
+        /// 赤ちゃんを持っているかどうか（妊娠中か）
         /// </summary>
         public bool HasBaby { get; set; }
+
+        /// <summary>
+        /// 赤ちゃんが男の子かどうか
+        /// </summary>
+        public bool IsBabyMale { get; set; }
+
+        /// <summary>
+        /// ゾンビ化の進行度（0 は感染していない）
+        /// </summary>
+        public float InfectionProgress { get; set; }
 
         /// <summary>
         /// 職業 ID（例: "mca:guard"。読み取れなかった場合は空文字）
@@ -59,9 +73,19 @@ namespace MCALib.Data
         public string Profession => MCAStrings.GetProfessionName(ProfessionId);
 
         /// <summary>
+        /// 職業のレベル（1〜5。読み取れなかった場合は 0）
+        /// </summary>
+        public int ProfessionLevel { get; set; }
+
+        /// <summary>
         /// 村人と交易済みかどうか
         /// </summary>
         public bool Traded { get; set; }
+
+        /// <summary>
+        /// 住んでいる村の ID（HomeVillage。どの村にも属していない場合は <see cref="CommonDefine.NoVillageId"/>）
+        /// </summary>
+        public int VillageId { get; set; }
 
         /// <summary>
         /// 住んでいる村の名前
@@ -69,69 +93,44 @@ namespace MCALib.Data
         public string ResidenceVillageName { get; set; }
 
         /// <summary>
-        /// 服装
+        /// 性格の ID（例: "mca:friendly"）
         /// </summary>
-        public string Clothes { get; set; }
+        public string PersonalityId { get; set; }
 
         /// <summary>
-        /// 髪のパターン
+        /// 変換前の性格の名前（A・B 形式の性格の名前。例: "witty"）。C 形式では空文字
         /// </summary>
-        public string Hair { get; set; }
+        /// <remarks>
+        /// 古い jar では、性格の表示名をこの名前で引く（変換で ID が変わる性格があるため）。
+        /// </remarks>
+        public string PersonalitySourceName { get; set; }
 
         /// <summary>
-        /// ユーメラニン(髪の色を決定する要素)
+        /// 特性の ID の一覧（例: "mca:albinism"）
         /// </summary>
-        public float GeneEumelanin { get; set; }
+        public List<string> TraitIds { get; set; }
 
         /// <summary>
-        /// 顔のパターン
+        /// 見た目（スキン生成に使う値）
         /// </summary>
-        public float GeneFace { get; set; }
+        public VillagerAppearance Appearance { get; set; }
 
         /// <summary>
-        /// ヘモグロビン(肌の色を決定する要素)
+        /// 読み込んだときのデータの形式
         /// </summary>
-        public float GeneHemoglobin { get; set; }
+        public McaDataFormat DataFormat { get; set; }
 
         /// <summary>
-        /// メラニン(肌の色を決定する要素)
+        /// アルビノかどうか（特性 <see cref="CommonDefine.AlbinismTraitId"/> を持つか）
         /// </summary>
-        public float GeneMelanin { get; set; }
+        [JsonIgnore]
+        public bool IsAlbino => HasTrait(CommonDefine.AlbinismTraitId);
 
         /// <summary>
-        /// フェオメラニン(髪の色を決定する要素)
+        /// オッドアイかどうか（特性 <see cref="CommonDefine.HeterochromiaTraitId"/> を持つか）
         /// </summary>
-        public float GenePheomelanin { get; set; }
-
-        /// <summary>
-        /// 肌のパターン
-        /// </summary>
-        public float GeneSkin { get; set; }
-
-        /// <summary>
-        /// 髪の色(青)
-        /// </summary>
-        public float HairColorBlue { get; set; }
-
-        /// <summary>
-        /// 髪の色(緑)
-        /// </summary>
-        public float HairColorGreen { get; set; }
-
-        /// <summary>
-        /// 髪の色(赤)
-        /// </summary>
-        public float HairColorRed { get; set; }
-
-        /// <summary>
-        /// アルビノ
-        /// </summary>
-        public float Albinism { get; set; }
-
-        /// <summary>
-        /// オッドアイ
-        /// </summary>
-        public bool Hetero { get; set; }
+        [JsonIgnore]
+        public bool IsHeterochromia => HasTrait(CommonDefine.HeterochromiaTraitId);
 
         /// <summary>
         /// 検索用キー
@@ -144,26 +143,23 @@ namespace MCALib.Data
         public MCAVillagerInfo() : base()
         {
             Gender = "";
+            Nicknames = new Dictionary<string, string>();
             Hearts = new Dictionary<string, int>();
             Mood = 15;
-            Age =  CommonDefine.AgeState.Adult;
+            Age = CommonDefine.AgeState.Adult;
             HasBaby = false;
+            IsBabyMale = false;
+            InfectionProgress = 0.0F;
             ProfessionId = "";
+            ProfessionLevel = 0;
             Traded = false;
+            VillageId = CommonDefine.NoVillageId;
             ResidenceVillageName = "-";
-            Clothes = "-";
-            Hair = "-";
-            GeneEumelanin = 0.0F;
-            GeneFace = 0.0F;
-            GeneHemoglobin = 0.0F;
-            GeneMelanin = 0.0F;
-            GenePheomelanin = 0.0F;
-            GeneSkin = 0.0F;
-            HairColorBlue = 0.0F;
-            HairColorGreen = 0.0F;
-            HairColorRed = 0.0F;
-            Albinism = 1.0F;
-            Hetero = false;
+            PersonalityId = CommonDefine.UnassignedPersonalityId;
+            PersonalitySourceName = "";
+            TraitIds = new List<string>();
+            Appearance = new VillagerAppearance();
+            DataFormat = McaDataFormat.V1;
             SearchKey = "";
         }
 
@@ -174,26 +170,23 @@ namespace MCALib.Data
         public MCAVillagerInfo(MCAVillagerInfo info)
         {
             Gender = info.Gender;
+            Nicknames = new Dictionary<string, string>(info.Nicknames);
             Hearts = new Dictionary<string, int>(info.Hearts);
             Mood = info.Mood;
             Age = info.Age;
             HasBaby = info.HasBaby;
+            IsBabyMale = info.IsBabyMale;
+            InfectionProgress = info.InfectionProgress;
             ProfessionId = info.ProfessionId;
+            ProfessionLevel = info.ProfessionLevel;
             Traded = info.Traded;
+            VillageId = info.VillageId;
             ResidenceVillageName = info.ResidenceVillageName;
-            Clothes = info.Clothes;
-            Hair = info.Hair;
-            GeneEumelanin = info.GeneEumelanin;
-            GeneFace = info.GeneFace;
-            GeneHemoglobin = info.GeneHemoglobin;
-            GeneMelanin = info.GeneMelanin;
-            GenePheomelanin = info.GenePheomelanin;
-            GeneSkin = info.GeneSkin;
-            HairColorBlue = info.HairColorBlue;
-            HairColorGreen = info.HairColorGreen;
-            HairColorRed = info.HairColorRed;
-            Albinism = info.Albinism;
-            Hetero = info.Hetero;
+            PersonalityId = info.PersonalityId;
+            PersonalitySourceName = info.PersonalitySourceName;
+            TraitIds = new List<string>(info.TraitIds);
+            Appearance = new VillagerAppearance(info.Appearance);
+            DataFormat = info.DataFormat;
             SearchKey = info.SearchKey;
             UUID = info.UUID;
             Name = info.Name;
@@ -207,18 +200,27 @@ namespace MCALib.Data
         /// <summary>
         /// コンストラクタ
         /// </summary>
-        /// <param name="entity">エンティティデータ(NBTフォーマット)</param>
+        /// <param name="entity">エンティティデータ(NBTフォーマット。A・B・C のどの形式でもよい。変更しない)</param>
         /// <param name="playerUUID">プレイヤーのUUID</param>
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="chunkPos">チャンク座標</param>
         /// <param name="worldChunkPos">ワールドチャンク座標</param>
+        /// <exception cref="InvalidDataException">エンティティが compound でないとき、座標（Pos）が読めないとき</exception>
         public MCAVillagerInfo(in NbtTag entity, string playerUUID, PointXZ regionPos, PointXZ chunkPos, PointXZ worldChunkPos) : this()
         {
+            if (entity is not NbtCompound compound)
+            {
+                throw new InvalidDataException("村人のエンティティが compound ではありません。");
+            }
+
+            // C 形式に変換してから読む
+            McaNormalizationResult normalized = McaEntityNormalizer.Normalize(compound);
+            NbtCompound data = normalized.Data;
+            DataFormat = normalized.SourceFormat;
+            PersonalitySourceName = normalized.SourcePersonalityName;
+
             // 村人の座標を初期化
-            CoordinatePos = new Point3D(
-                (int)Math.Round(entity["Pos"][0].DoubleValue),
-                (int)Math.Round(entity["Pos"][1].DoubleValue),
-                (int)Math.Round(entity["Pos"][2].DoubleValue));
+            CoordinatePos = ReadPosition(data);
 
             // リージョン、チャンク、ワールドチャンクの座標を初期化
             RegionPos = regionPos;
@@ -226,10 +228,10 @@ namespace MCALib.Data
             WorldChunkPos = worldChunkPos;
 
             // 村人情報を初期化
-            InitVillagerData(entity, playerUUID);
+            InitVillagerData(data, playerUUID);
 
             // 村人のインベントリーを取得
-            GetInventory((NbtList)entity["Inventory"]);
+            GetInventory(NbtValueReader.GetList(data, "Inventory"));
 
             // 検索キーを生成
             GenerateSearchKey();
@@ -261,6 +263,26 @@ namespace MCALib.Data
         }
 
         /// <summary>
+        /// 指定したプレイヤーが付けたあだ名を取得する。
+        /// </summary>
+        /// <param name="playerUUID">プレイヤーのUUID</param>
+        /// <returns>あだ名(付けていない場合は空文字)</returns>
+        public string GetNickname(string playerUUID)
+        {
+            return Nicknames.TryGetValue(playerUUID, out string? nickname) ? nickname : "";
+        }
+
+        /// <summary>
+        /// 特性を持っているかどうかを返す。
+        /// </summary>
+        /// <param name="traitId">特性の ID（C 形式。例: "mca:albinism"）</param>
+        /// <returns>持っていれば true</returns>
+        public bool HasTrait(string traitId)
+        {
+            return TraitIds.Contains(traitId);
+        }
+
+        /// <summary>
         /// 村人の要約情報を取得する。
         /// </summary>
         /// <param name="playerUUID">プレイヤーのUUID</param>
@@ -283,78 +305,103 @@ namespace MCALib.Data
         }
 
         /// <summary>
+        /// 座標（Pos）を読む。
+        /// </summary>
+        /// <param name="data">村人の NBT</param>
+        /// <returns>座標（四捨五入した整数）</returns>
+        /// <exception cref="InvalidDataException">Pos が無い・要素が 3 つでないとき</exception>
+        private static Point3D ReadPosition(NbtCompound data)
+        {
+            NbtList? pos = NbtValueReader.GetList(data, "Pos");
+            if ((pos == null) || (pos.Count < 3) || !pos.All(NbtValueReader.IsNumeric))
+            {
+                throw new InvalidDataException("村人の座標（Pos）を読めません。");
+            }
+
+            NbtValueReader.TryGetNumber(pos[0], out double x);
+            NbtValueReader.TryGetNumber(pos[1], out double y);
+            NbtValueReader.TryGetNumber(pos[2], out double z);
+            return new Point3D((int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(z));
+        }
+
+        /// <summary>
         /// 村人のデータを初期化する。
         /// </summary>
-        /// <param name="entity">エンティティデータ(NBTフォーマット)</param>
+        /// <param name="data">C 形式の村人の NBT</param>
         /// <param name="playerUUID">プレイヤーのUUID</param>
-        private void InitVillagerData(in NbtTag entity, string playerUUID)
+        private void InitVillagerData(NbtCompound data, string playerUUID)
         {
             // 村人の基本情報を取得
-            Name = entity["villagerName"].StringValue;
-            Gender = entity["gender"].IntValue == 1 ? "male" : "female";
-            UUID = CommonLib.ConvertUUID(entity["UUID"].IntArrayValue);
+            Name = NbtValueReader.GetString(data, "villagerName");
+            Gender = NbtValueReader.GetInt(data, "Gender") == 1 ? "male" : "female";
+            UUID = CommonLib.ConvertUUID(NbtValueReader.GetIntArray(data, "UUID"));
+
             // プレイヤーとの記憶(好感度)がある場合だけ登録する
-            NbtCompound memories = (NbtCompound)entity["memories"];
-            if ((memories[playerUUID] is NbtCompound memory) && (memory["hearts"] is NbtTag hearts))
+            NbtCompound? memory = NbtValueReader.GetCompound(NbtValueReader.GetCompound(data, "Memories"), playerUUID);
+            if ((memory != null) && memory.Contains("hearts"))
             {
-                Hearts[playerUUID] = hearts.IntValue;
+                Hearts[playerUUID] = NbtValueReader.GetInt(memory, "hearts");
             }
 
-            Mood = entity["mood"].IntValue;
-            Age = (CommonDefine.AgeState)entity["ageState"].IntValue;
-            HasBaby = entity["hasBaby"].IntValue == 1 ? true : false;
-            Traded = entity["Xp"].IntValue > 0 ? true : false;
-
-            // 村人の職業 ID を取得（表示名は Profession で表示言語に合わせて求める）
-            try
+            // プレイヤーごとのあだ名（文字列の値だけ）
+            NbtCompound? nicknames = NbtValueReader.GetCompound(data, "nicknames");
+            if (nicknames != null)
             {
-                ProfessionId = entity["VillagerData"]["profession"].StringValue ?? "";
-            }
-            catch
-            {
-                ProfessionId = "";
-            }
-
-            // 村人のスキンに関する情報を取得
-            Clothes = entity["clothes"].StringValue;
-            Hair = entity["hair"].StringValue;
-            GeneEumelanin = entity["gene_eumelanin"].FloatValue;
-            GeneFace = entity["gene_face"].FloatValue;
-            GeneHemoglobin = entity["gene_hemoglobin"].FloatValue;
-            GeneMelanin = entity["gene_melanin"].FloatValue;
-            GenePheomelanin = entity["gene_pheomelanin"].FloatValue;
-            GeneSkin = entity["gene_skin"].FloatValue;
-            HairColorBlue = entity["hair_color_blue"].FloatValue;
-            HairColorGreen = entity["hair_color_green"].FloatValue;
-            HairColorRed = entity["hair_color_red"].FloatValue;
-
-            // 村人の特性からアルビノとオッドアイを取得
-            foreach (NbtTag traits in (NbtCompound)entity["traits"])
-            {
-                switch (traits.Name)
+                foreach (NbtTag tag in nicknames.Tags)
                 {
-                    case "ALBINISM":
-                        Albinism = 0.1F;
-                        break;
-
-                    case "HETEROCHROMIA":
-                        Hetero = true;
-                        break;
+                    if ((tag is NbtString nickname) && !string.IsNullOrEmpty(tag.Name))
+                    {
+                        Nicknames[tag.Name] = nickname.Value ?? "";
+                    }
                 }
             }
 
+            Mood = NbtValueReader.GetInt(data, "Mood");
+            Age = (CommonDefine.AgeState)NbtValueReader.GetInt(data, "AgeState");
+            HasBaby = NbtValueReader.GetBool(data, "HasBaby");
+            IsBabyMale = NbtValueReader.GetBool(data, "IsBabyMale");
+            InfectionProgress = NbtValueReader.GetFloat(data, "InfectionProgress");
+            Traded = NbtValueReader.GetInt(data, "Xp") > 0;
+            VillageId = NbtValueReader.GetInt(data, "HomeVillage", CommonDefine.NoVillageId);
+
+            // 村人の職業 ID とレベルを取得（表示名は Profession で表示言語に合わせて求める）
+            NbtCompound? villagerData = NbtValueReader.GetCompound(data, "VillagerData");
+            ProfessionId = NbtValueReader.GetString(villagerData, "profession");
+            ProfessionLevel = NbtValueReader.GetInt(villagerData, "level");
+
+            // 性格と特性
+            PersonalityId = NbtValueReader.GetString(data, "Personality", CommonDefine.UnassignedPersonalityId);
+            NbtCompound? traits = NbtValueReader.GetCompound(data, "Traits");
+            if (traits != null)
+            {
+                TraitIds = traits.Names.Where(name => !string.IsNullOrEmpty(name)).ToList();
+            }
+
+            // 村人のスキンに関する情報を取得
+            Appearance = new VillagerAppearance(data);
             return;
         }
 
         /// <summary>
         /// 村人のインベントリーを取得する。
         /// </summary>
-        /// <param name="inventory">インベントリー(NBTフォーマット)</param>
-        private void GetInventory(in NbtList inventory)
+        /// <param name="inventory">インベントリー(NBTフォーマット。無いときは null)</param>
+        private void GetInventory(NbtList? inventory)
         {
+            if (inventory == null)
+            {
+                return;
+            }
+
             foreach (NbtTag tag in inventory)
             {
-                (string itemName, int itemCount) = CommonLib.GetItemInfo(tag);
+                // 空のスロット（{}）は読み飛ばす
+                if ((tag is not NbtCompound item) || !item.Contains("id"))
+                {
+                    continue;
+                }
+
+                (string itemName, int itemCount) = CommonLib.GetItemInfo(item);
                 ItemInfo.Add(new InventoryItem(itemName, itemCount));
             }
 

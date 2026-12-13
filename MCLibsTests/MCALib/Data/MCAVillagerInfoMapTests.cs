@@ -44,10 +44,100 @@ namespace MCLibsTests.MCALib.Data
             CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo() }, new MCAVillagerInfoMap(Player));
 
             string[] header = File.ReadAllLines(path)[0].Split(',');
-            Assert.Equal(32, header.Length);
+            Assert.Equal(42, header.Length);
             Assert.Equal("villager_name", header[0]);
             Assert.Equal("hearts", header[3]);
             Assert.Equal("hetero", header[31]);
+        }
+
+        [Fact]
+        public void Constructor_WriteCsv_KeepsExistingColumnsAndAppendsNewColumns()
+        {
+            // 既存の列は名前・順番を変えず、新しい列は末尾に足す
+            string path = _temp.Combine("villagers.csv");
+
+            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo() }, new MCAVillagerInfoMap(Player));
+
+            string[] header = File.ReadAllLines(path)[0].Split(',');
+            string[] expected =
+            [
+                "villager_name", "gender", "UUID", "hearts", "mood", "age_state", "has_baby", "profession", "traded", "residence_village_name",
+                "position(coordinate_x)", "position(coordinate_y)", "position(coordinate_z)", "position(region_x)", "position(region_z)",
+                "position(chunk_x)", "position(chunk_z)", "position(world_chunk_x)", "position(world_chunk_z)",
+                "clothes", "hair", "gene_eumelanin", "gene_face", "gene_hemoglobin", "gene_melanin", "gene_pheomelanin", "gene_skin",
+                "hair_color_blue", "hair_color_green", "hair_color_red", "albinism", "hetero",
+                "village_id", "profession_id", "profession_level", "personality", "personality_source", "traits",
+                "is_baby_male", "infection_progress", "nickname", "data_format",
+            ];
+            Assert.Equal(expected, header);
+        }
+
+        [Fact]
+        public void Constructor_WriteCsv_WritesAppearanceInLegacyColumns()
+        {
+            var info = new MCAVillagerInfo();
+            info.Appearance.Clothes = "mca:clothes.png";
+            info.Appearance.Hair = "mca:hair.png";
+            info.Appearance.Genes[VillagerAppearance.GeneFace] = 0.25F;
+            info.Appearance.HairColor = unchecked((int)0xFFFF0000);
+            info.TraitIds.Add(CommonDefine.AlbinismTraitId);
+            info.TraitIds.Add(CommonDefine.HeterochromiaTraitId);
+
+            var row = WriteAndReadFirstRow(info);
+
+            Assert.Equal("mca:clothes.png", row["clothes"]);
+            Assert.Equal("mca:hair.png", row["hair"]);
+            Assert.Equal("0.25", row["gene_face"]);
+            Assert.Equal("0.5", row["gene_skin"]);
+            Assert.Equal("1", row["hair_color_red"]);
+            Assert.Equal("0", row["hair_color_green"]);
+            Assert.Equal("0", row["hair_color_blue"]);
+            Assert.Equal("0.1", row["albinism"]);
+            Assert.Equal("True", row["hetero"]);
+        }
+
+        [Fact]
+        public void Constructor_WriteCsv_UndyedHairAndNoTraits_WritesLegacyDefaults()
+        {
+            var row = WriteAndReadFirstRow(new MCAVillagerInfo());
+
+            Assert.Equal("0", row["hair_color_red"]);
+            Assert.Equal("0", row["hair_color_green"]);
+            Assert.Equal("0", row["hair_color_blue"]);
+            Assert.Equal("1", row["albinism"]);
+            Assert.Equal("False", row["hetero"]);
+        }
+
+        [Fact]
+        public void Constructor_WriteCsv_WritesNewColumns()
+        {
+            var info = new MCAVillagerInfo
+            {
+                VillageId = 7,
+                ProfessionId = "mca:guard",
+                ProfessionLevel = 3,
+                PersonalityId = "mca:upbeat",
+                PersonalitySourceName = "witty",
+                TraitIds = ["mca:weak", "mca:tough"],
+                IsBabyMale = true,
+                InfectionProgress = 0.5F,
+                DataFormat = McaDataFormat.Legacy,
+            };
+            info.Nicknames.Add(Player, "Tarochan");
+            info.Nicknames.Add("other-player", "Other");
+
+            var row = WriteAndReadFirstRow(info);
+
+            Assert.Equal("7", row["village_id"]);
+            Assert.Equal("mca:guard", row["profession_id"]);
+            Assert.Equal("3", row["profession_level"]);
+            Assert.Equal("mca:upbeat", row["personality"]);
+            Assert.Equal("witty", row["personality_source"]);
+            Assert.Equal("mca:weak;mca:tough", row["traits"]);
+            Assert.Equal("True", row["is_baby_male"]);
+            Assert.Equal("0.5", row["infection_progress"]);
+            Assert.Equal("Tarochan", row["nickname"]);
+            Assert.Equal("Legacy", row["data_format"]);
         }
 
         [Fact]

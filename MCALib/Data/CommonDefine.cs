@@ -25,6 +25,26 @@ namespace MCALib.Data
         public static readonly IReadOnlySet<string> NonResidentProfessionIds = new HashSet<string> { "mca:outlaw" };
 
         /// <summary>
+        /// 特性の ID：アルビノ（C 形式。A・B 形式の ALBINISM）
+        /// </summary>
+        public const string AlbinismTraitId = "mca:albinism";
+
+        /// <summary>
+        /// 特性の ID：オッドアイ（C 形式。A・B 形式の HETEROCHROMIA）
+        /// </summary>
+        public const string HeterochromiaTraitId = "mca:heterochromia";
+
+        /// <summary>
+        /// 性格の ID の既定値（未設定）
+        /// </summary>
+        public const string UnassignedPersonalityId = "mca:unassigned";
+
+        /// <summary>
+        /// 住んでいる村の ID の既定値（どの村にも属していない）
+        /// </summary>
+        public const int NoVillageId = -1;
+
+        /// <summary>
         /// エンティティの種類定義
         /// </summary>
         public enum EntityType
