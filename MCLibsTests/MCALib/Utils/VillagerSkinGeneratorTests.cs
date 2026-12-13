@@ -27,14 +27,22 @@ namespace MCLibsTests.MCALib.Utils
         /// </summary>
         private static MCAVillagerInfo CreateVillager()
         {
-            return new MCAVillagerInfo
+            var villager = new MCAVillagerInfo
             {
                 UUID = "villager-uuid",
                 Gender = "male",
-                Hair = TestMCA.HairTexture,
-                Clothes = TestMCA.ClothesTexture,
+                Appearance = new VillagerAppearance { Hair = TestMCA.HairTexture, Clothes = TestMCA.ClothesTexture },
                 RegionPos = new PointXZ(-1, 2),
             };
+
+            // 遺伝子が無いと既定値 0.5 になり、テスト用 jar に無い素体（2.png）・顔（11.png）を探すため、0 にそろえる
+            foreach (string gene in new[] { VillagerAppearance.GeneSkin, VillagerAppearance.GeneFace, VillagerAppearance.GeneMelanin,
+                VillagerAppearance.GeneHemoglobin, VillagerAppearance.GeneEumelanin, VillagerAppearance.GenePheomelanin })
+            {
+                villager.Appearance.Genes[gene] = 0.0F;
+            }
+
+            return villager;
         }
 
         /// <summary>
@@ -113,11 +121,74 @@ namespace MCLibsTests.MCALib.Utils
             TestMCA.CreateModJar(GameDirectory);
             using var generator = new VillagerSkinGenerator(GameDirectory);
             var villager = CreateVillager();
-            villager.HairColorRed = 1.0F;
+            villager.Appearance.HairColor = unchecked((int)0xFFFF8040);
+
+            using var skin = generator.GenerateSkin(villager);
+
+            // HairColor（ARGB）の色を掛ける（画像は BGRA）
+            Assert.Equal(new Vec4b(0x40, 0x80, 0xFF, 255), skin.GetIndexer()[0, 0]);
+        }
+
+        [Fact]
+        public void GenerateSkin_LegacyHairColorNbt_MultipliesConvertedHairColor()
+        {
+            // A 形式の髪の色（float 3つ）も、読み込み時に HairColor に変換されて使われる
+            TestMCA.CreateModJar(GameDirectory);
+            using var generator = new VillagerSkinGenerator(GameDirectory);
+            var entity = TestMCA.CreateVillagerNbt([1, 2, 3, 4], (0, 0, 0));
+            entity["hair_color_red"] = new fNbt.NbtFloat("hair_color_red", 1.0F);
+            var villager = new MCAVillagerInfo(entity, "player", new PointXZ(), new PointXZ(), new PointXZ());
 
             using var skin = generator.GenerateSkin(villager);
 
             Assert.Equal(new Vec4b(0, 0, 255, 255), skin.GetIndexer()[0, 0]);
+        }
+
+        [Theory]
+        [InlineData(false, 3)]
+        [InlineData(true, 0)]
+        public void GenerateSkin_Albino_ScalesColormapPosition(bool albino, int expectedRow)
+        {
+            // アルビノはカラーマップの参照位置を 0.1 倍にする（ユーメラニン 1.0 → 行 3 が行 0 になる）
+            TestMCA.CreateModJar(GameDirectory, CreateRowColormap(2, 4));
+            using var generator = new VillagerSkinGenerator(GameDirectory);
+            var villager = CreateVillager();
+            villager.Appearance.Genes[VillagerAppearance.GeneEumelanin] = 1.0F;
+            if (albino)
+            {
+                villager.TraitIds.Add(CommonDefine.AlbinismTraitId);
+            }
+
+            using var skin = generator.GenerateSkin(villager);
+
+            Assert.Equal(new Vec4b((byte)(10 * (expectedRow + 1)), 20, 30, 255), skin.GetIndexer()[0, 0]);
+        }
+
+        [Fact]
+        public void GenerateSkin_EmptyHairAndClothes_DoesNotThrow()
+        {
+            // 7.7.x で髪型の移行を通った村人は Hair が空になる（髪の層は描かない）
+            TestMCA.CreateModJar(GameDirectory);
+            using var generator = new VillagerSkinGenerator(GameDirectory);
+            var villager = CreateVillager();
+            villager.Appearance.Hair = "";
+            villager.Appearance.Clothes = "";
+
+            using var skin = generator.GenerateSkin(villager);
+
+            Assert.Equal(TestMCA.SkinSize, skin.Width);
+        }
+
+        [Fact]
+        public void GenerateSkin_V1VillagerNbt_ReturnsSkin()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            using var generator = new VillagerSkinGenerator(GameDirectory);
+            var villager = new MCAVillagerInfo(TestMCA.CreateV1VillagerNbt([1, 2, 3, 4], (0, 0, 0)), "player", new PointXZ(), new PointXZ(), new PointXZ());
+
+            using var skin = generator.GenerateSkin(villager);
+
+            Assert.Equal(TestMCA.SkinSize, skin.Width);
         }
 
         [Theory]
@@ -129,7 +200,7 @@ namespace MCLibsTests.MCALib.Utils
             TestMCA.CreateModJar(GameDirectory, CreateRowColormap(2, 4));
             using var generator = new VillagerSkinGenerator(GameDirectory);
             var villager = CreateVillager();
-            villager.GeneEumelanin = eumelanin;
+            villager.Appearance.Genes[VillagerAppearance.GeneEumelanin] = eumelanin;
 
             using var skin = generator.GenerateSkin(villager);
 

@@ -11,15 +11,18 @@
 
 ## MCALib（MCA Reborn）の前提
 
-- MCA の村人はエンティティ ID `mca:male_villager` / `mca:female_villager`、村の情報は `<ワールド>/data/mca_villages.dat` にある前提です。NBT のキー（`villagerName`、`gender`、`memories`、`ageState`、`gene_*`、`hair_color_*`、`traits` など）は MCA Reborn の保存形式に依存します。MCA 側で形式が変わると読み込みに失敗します。
-  - 7.7.x の新しい形式（C 形式）に対応するため、形式の判定と C 形式への変換（`MCALib.Utils.Format` の `McaFormatDetector`・`McaEntityNormalizer`）を用意しています。ただし、`MCAVillagerInfo` はまだ A 形式のキーを直接読んでいて、変換は使っていません（C 形式の村人がいると読み込みに失敗します）。
+- MCA の村人はエンティティ ID `mca:male_villager` / `mca:female_villager`、村の情報は `<ワールド>/data/mca_villages.dat` にある前提です。村人の NBT のキーは MCA Reborn の保存形式に依存します。
+  - `MCAVillagerInfo` は、NBT を C 形式（7.7.x の形式）に変換してから C 形式のキーだけを読みます（`McaEntityNormalizer`）。A・B・C 形式の村人が混ざったワールドも読めます。MCA のキーが無いときは MCA の既定値（村 ID は -1、性格は `mca:unassigned`、髪の色は `0xFF000000`、遺伝子は 0.5 など）にします。
+  - 新しい形式の変換規則は MCA 7.7.3 のソースの移植です。MCA が形式を変えたら（`MCADataVersion` が 2 以上）、変換は行わずに C 形式として読み、読めない項目は既定値になります。
+  - 遺伝子の既定値は 0.5 です。遺伝子を持たない `MCAVillagerInfo` を手で作ると、素体は 2 番・顔は 11 番を探します（テストでスキンを作るときは遺伝子を 0 にそろえています）。
 - 乗り物に乗った村人は `minecraft:boat` の `Passengers` だけを見ています（1.21.2 以降の木材別のボート ID や、他の乗り物は対象外）。
 - 職業は `MCAVillagerInfo.ProfessionId`（職業 ID）で持ち、`Profession`（表示名）は `MCAStrings.GetProfessionName` で表示言語に合わせて毎回求めます（未登録の ID は「未知の職業」）。`Profession` は JSON に保存しません（`[JsonIgnore]`）が、CSV には出力します。人口・衛兵の集計は職業 ID で判定します。職業を足すときは、`Strings.resx` と `Strings.en.resx` の両方に `Profession_<職業 ID>` を足してください。
 - MCALib の表示文言の言語は `MCAStrings.Culture`（静的プロパティ）で決まり、未指定（null）なら日本語です。OS やスレッドの UI カルチャには従いません。村人情報の生成は別スレッドで動くため、スレッドのカルチャではなく静的プロパティにしています。利用側ツールは表示言語を変えたときにこのプロパティも設定してください。
 - MCALib の英語のリソース（`Strings.en.resx`）は、サテライトアセンブリ（`en/MCALib.resources.dll`）にせず MCALib 本体に埋め込んでいます（MCALib.csproj の `WithCulture="false"`）。利用側ツールが Costura.Fody で MCALib を exe に埋め込むと、バイト列から読み込まれた MCALib からはサテライトアセンブリが読めず、英語にならなかったためです。そのため `MCAStrings` は `ResourceManager` のカルチャによるフォールバックを使わず、`ResourceManager`（日本語）と `EnglishResourceManager`（英語）を引き分けます。言語を足すときも同じ形にしてください。
 - 好感度（`Hearts`）はプレイヤー UUID をキーにした辞書ですが、取得するのは `level.dat` のプレイヤー（シングルプレイのプレイヤー）1人分だけです。そのプレイヤーとの記憶（`memories`）がない村人は辞書に登録されないため、値は `GetHearts` で取得してください（記録がなければ 0）。
 - `MCAVillagerInfoMap` はコンストラクタに引数があるため、`CommonLib.WriteCsv<T, TMap>`（`RegisterClassMap<TMap>()` で引数なしのコンストラクタを使う）では出力できません。`CommonLib.WriteCsv(path, data, new MCAVillagerInfoMap(playerUUID))` を使ってください。また、CsvHelper の `Map` には辞書のインデクサー（`m => m.Hearts[uuid]`）を書けないため、好感度の列は `Convert` で出力しています。
-- アルビノの村人は `Albinism = 0.1` とし、カラーマップの参照位置を 0.1 倍にして色を薄くしています（通常は 1.0）。
+- アルビノ・オッドアイは項目として持たず、特性（`TraitIds` の `mca:albinism`・`mca:heterochromia`）から求めます（`IsAlbino`・`IsHeterochromia`）。アルビノの村人は、スキン生成でカラーマップの参照位置を 0.1 倍（`VillagerSkinGenerator.AlbinismColormapFactor`）にして色を薄くしています。CSV の `albinism` 列には以前と同じく 0.1 / 1 を出力します。
+- A 形式の髪の色（float 3つ）は、読み込み時に MCA と同じ規則で `HairColor`（ARGB）に変換します（0〜1 を 255 倍して四捨五入）。以前のスキン生成は切り捨てだったため、染めた髪の色が 1 ずれることがあります。CSV の `hair_color_*` 列は `HairColor` を 0〜1 に戻した値です。
 - `VillagerSkinGenerator` は MCA の jar を言語 `ja-jp` 固定で開きます。
 - 中間結果（`_region/region_<X>_<Z>.json`）と `entities_list.json` を使って、更新日時が変わったエンティティファイルだけ再処理します。出力先の `_region/` だけを消すと、未更新のファイルの中間結果が読めず例外になります。消す場合は `entities_list.json` も一緒に消してください（`cache_info.json` を消すと、次の読み込みで中間キャッシュ全体を作り直します）。
 - **`MCAVillagerInfo` など中間キャッシュに入る型を変えたら、`VillagerInfoGenerator.CacheSchemaVersion` を上げてください。** 上げないと、古い形式のキャッシュがそのまま読まれ、新しい項目が空になります。

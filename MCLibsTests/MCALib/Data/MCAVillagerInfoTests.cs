@@ -40,8 +40,8 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(10, info.Mood);
             Assert.Equal(CommonDefine.AgeState.Adult, info.Age);
             Assert.Equal("衛兵", info.Profession);
-            Assert.Equal(TestMCA.HairTexture, info.Hair);
-            Assert.Equal(TestMCA.ClothesTexture, info.Clothes);
+            Assert.Equal(TestMCA.HairTexture, info.Appearance.Hair);
+            Assert.Equal(TestMCA.ClothesTexture, info.Appearance.Clothes);
             Assert.Equal(1, info.CoordinatePos.X);
             Assert.Equal(64, info.CoordinatePos.Y);
             Assert.Equal(-3, info.CoordinatePos.Z);
@@ -129,7 +129,7 @@ namespace MCLibsTests.MCALib.Data
         }
 
         [Fact]
-        public void Constructor_Traits_SetsAlbinismAndHetero()
+        public void Constructor_LegacyTraits_SetsTraitIdsAndAlbinoAndHeterochromia()
         {
             var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
             var traits = (NbtCompound)entity["traits"];
@@ -138,8 +138,348 @@ namespace MCLibsTests.MCALib.Data
 
             var info = Create(entity);
 
-            Assert.Equal(0.1F, info.Albinism);
-            Assert.True(info.Hetero);
+            Assert.Equal(new[] { "mca:albinism", "mca:heterochromia" }, info.TraitIds.OrderBy(id => id));
+            Assert.True(info.IsAlbino);
+            Assert.True(info.IsHeterochromia);
+        }
+
+        [Fact]
+        public void Constructor_V1Traits_SetsAlbinoAndHeterochromia()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            var traits = (NbtCompound)entity["Traits"];
+            traits.Add(new NbtByte("mca:albinism", 1));
+            traits.Add(new NbtByte("mca:heterochromia", 1));
+            traits.Add(new NbtByte("addon:strong", 1));
+
+            var info = Create(entity);
+
+            Assert.True(info.IsAlbino);
+            Assert.True(info.IsHeterochromia);
+            Assert.Contains("addon:strong", info.TraitIds);
+        }
+
+        [Fact]
+        public void Constructor_NoTraits_IsNotAlbinoOrHeterochromia()
+        {
+            var info = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0)));
+
+            Assert.Empty(info.TraitIds);
+            Assert.False(info.IsAlbino);
+            Assert.False(info.IsHeterochromia);
+        }
+
+        // ── コンストラクタ（形式ごと） ──────────────────────────────────────────
+
+        /// <summary>
+        /// A・B・C 形式の同じ村人の NBT
+        /// </summary>
+        public static TheoryData<string> Formats => new() { "Legacy", "Transitional", "V1" };
+
+        /// <summary>
+        /// 形式を指定して、同じ村人の NBT を作成する。
+        /// </summary>
+        private static NbtCompound CreateEntity(string format, params (string uuid, int hearts)[] memories)
+        {
+            return format switch
+            {
+                "Legacy" => TestMCA.CreateVillagerNbt(VillagerUUID, (1, 2, 3), "mca:guard", memories),
+                "Transitional" => TestMCA.CreateTransitionalVillagerNbt(VillagerUUID, (1, 2, 3), "mca:guard", memories),
+                _ => TestMCA.CreateV1VillagerNbt(VillagerUUID, (1, 2, 3), "mca:guard", memories),
+            };
+        }
+
+        [Theory]
+        [MemberData(nameof(Formats))]
+        public void Constructor_EachFormat_ReadsSameValues(string format)
+        {
+            var info = Create(CreateEntity(format, (Player, 20)));
+
+            Assert.Equal(Enum.Parse<McaDataFormat>(format), info.DataFormat);
+            Assert.Equal("Taro", info.Name);
+            Assert.Equal("male", info.Gender);
+            Assert.Equal(TestMCA.ToUUIDString(VillagerUUID), info.UUID);
+            Assert.Equal(20, info.GetHearts(Player));
+            Assert.Equal(10, info.Mood);
+            Assert.Equal(CommonDefine.AgeState.Adult, info.Age);
+            Assert.False(info.HasBaby);
+            Assert.Equal("mca:guard", info.ProfessionId);
+            Assert.Equal(TestMCA.PersonalityId, info.PersonalityId);
+            Assert.Equal(TestMCA.HairTexture, info.Appearance.Hair);
+            Assert.Equal(TestMCA.ClothesTexture, info.Appearance.Clothes);
+            Assert.Equal(VillagerAppearance.UndyedHairColor, info.Appearance.HairColor);
+            Assert.Equal(0.0F, info.Appearance.GetGene(VillagerAppearance.GeneSkin));
+            Assert.Equal(new Point3D(1, 2, 3).ToString(), info.CoordinatePos.ToString());
+        }
+
+        [Theory]
+        [InlineData("Legacy", TestMCA.LegacyPersonalityName)]
+        [InlineData("Transitional", TestMCA.LegacyPersonalityName)]
+        [InlineData("V1", "")]
+        public void Constructor_EachFormat_SetsPersonalitySourceName(string format, string expected)
+        {
+            var info = Create(CreateEntity(format));
+
+            Assert.Equal(expected, info.PersonalitySourceName);
+        }
+
+        [Fact]
+        public void Constructor_RenamedPersonality_SetsNewIdAndSourceName()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["personality"] = new NbtInt("personality", 5);
+
+            var info = Create(entity);
+
+            Assert.Equal("mca:upbeat", info.PersonalityId);
+            Assert.Equal("witty", info.PersonalitySourceName);
+        }
+
+        [Fact]
+        public void Constructor_Source_IsNotModified()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            string before = entity.ToString();
+
+            Create(entity);
+
+            Assert.Equal(before, entity.ToString());
+        }
+
+        [Fact]
+        public void Constructor_LegacyDyedHair_SetsHairColor()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["hair_color_red"] = new NbtFloat("hair_color_red", 1.0F);
+            entity["hair_color_blue"] = new NbtFloat("hair_color_blue", 0.5F);
+
+            var info = Create(entity);
+
+            Assert.Equal(unchecked((int)0xFFFF0080), info.Appearance.HairColor);
+            Assert.True(info.Appearance.IsHairDyed);
+        }
+
+        [Fact]
+        public void Constructor_V1Values_SetsNewItems()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["HomeVillage"] = new NbtInt("HomeVillage", 7);
+            entity["HasBaby"] = new NbtByte("HasBaby", 1);
+            entity["IsBabyMale"] = new NbtByte("IsBabyMale", 1);
+            entity["InfectionProgress"] = new NbtFloat("InfectionProgress", 0.25F);
+            entity["Xp"] = new NbtInt("Xp", 3);
+            entity["VillagerData"] = new NbtCompound("VillagerData") { new NbtString("profession", "mca:archer"), new NbtInt("level", 4) };
+            ((NbtCompound)entity["nicknames"]).Add(new NbtString(Player, "Tarochan"));
+            ((NbtCompound)entity["nicknames"]).Add(new NbtString(TestMCA.ToUUIDString(OtherPlayerUUID), "Other"));
+
+            var info = Create(entity);
+
+            Assert.Equal(7, info.VillageId);
+            Assert.True(info.HasBaby);
+            Assert.True(info.IsBabyMale);
+            Assert.Equal(0.25F, info.InfectionProgress);
+            Assert.True(info.Traded);
+            Assert.Equal("mca:archer", info.ProfessionId);
+            Assert.Equal(4, info.ProfessionLevel);
+            Assert.Equal("Tarochan", info.GetNickname(Player));
+            Assert.Equal(2, info.Nicknames.Count);
+        }
+
+        [Fact]
+        public void Constructor_LegacyBuildings_SetsVillageId()
+        {
+            // A 形式の buildings（住んでいる村の ID）は HomeVillage に変換される
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Add(new NbtInt("buildings", 3));
+            entity.Add(new NbtFloat("infectionProgress", 0.5F));
+            entity.Add(new NbtByte("isBabyMale", 1));
+
+            var info = Create(entity);
+
+            Assert.Equal(3, info.VillageId);
+            Assert.Equal(0.5F, info.InfectionProgress);
+            Assert.True(info.IsBabyMale);
+        }
+
+        [Fact]
+        public void Constructor_V1Appearance_SetsAppearance()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["Hair"] = new NbtString("Hair", "");
+            entity["HairBase"] = new NbtString("HairBase", "mca:skins/layered_hair/base/1.png");
+            entity["HairBack"] = new NbtString("HairBack", "mca:skins/layered_hair/back/2.png");
+            entity["Skin"] = new NbtString("Skin", "mca:skins/skin/male/1_classic.png");
+            entity["SkinColor"] = new NbtInt("SkinColor", unchecked((int)0xFF112233));
+            entity["HairColor"] = new NbtInt("HairColor", unchecked((int)0xFF445566));
+            entity["EyeColor"] = new NbtInt("EyeColor", unchecked((int)0xFF0000FF));
+            entity["EyeColorLeft"] = new NbtInt("EyeColorLeft", unchecked((int)0xFF00FF00));
+            entity["GeneFace"] = new NbtFloat("GeneFace", 0.75F);
+
+            var appearance = Create(entity).Appearance;
+
+            Assert.Equal("", appearance.Hair);
+            Assert.Equal(new[] { "mca:skins/layered_hair/back/2.png", "mca:skins/layered_hair/base/1.png" }, appearance.HairLayers.GetLayersInDrawOrder());
+            Assert.Equal("mca:skins/skin/male/1_classic.png", appearance.Skin);
+            Assert.Equal(unchecked((int)0xFF112233), appearance.SkinColor);
+            Assert.Equal(unchecked((int)0xFF445566), appearance.HairColor);
+            Assert.Equal(unchecked((int)0xFF0000FF), appearance.EyeColor);
+            Assert.Equal(unchecked((int)0xFF00FF00), appearance.EyeColorLeft);
+            Assert.Equal(0.75F, appearance.GetGene(VillagerAppearance.GeneFace));
+            Assert.Equal(0.5F, appearance.GetGene("EyeBrightness"));
+        }
+
+        [Fact]
+        public void Constructor_LegacyGenes_ReadsAllGenes()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["gene_face"] = new NbtFloat("gene_face", 0.3F);
+            entity.Add(new NbtFloat("gene_voice", 0.9F));
+
+            var appearance = Create(entity).Appearance;
+
+            Assert.Equal(0.3F, appearance.GetGene(VillagerAppearance.GeneFace));
+            Assert.Equal(0.9F, appearance.GetGene("Voice"));
+            Assert.Equal(7, appearance.Genes.Count);
+        }
+
+        [Fact]
+        public void Constructor_MinimalNbt_UsesMcaDefaults()
+        {
+            // MCA のキーが無くても例外にせず、MCA の既定値にする
+            var entity = new NbtCompound
+            {
+                new NbtString("id", "mca:male_villager"),
+                new NbtList("Pos", NbtTagType.Double) { new NbtDouble(1), new NbtDouble(2), new NbtDouble(3) },
+                new NbtIntArray("UUID", VillagerUUID),
+            };
+
+            var info = Create(entity);
+
+            Assert.Equal("", info.Name);
+            Assert.Equal(TestMCA.ToUUIDString(VillagerUUID), info.UUID);
+            Assert.Empty(info.Hearts);
+            Assert.Empty(info.Nicknames);
+            Assert.Equal(0, info.Mood);
+            Assert.Equal(CommonDefine.NoVillageId, info.VillageId);
+            Assert.Equal(CommonDefine.UnassignedPersonalityId, info.PersonalityId);
+            Assert.Equal("", info.PersonalitySourceName);
+            Assert.Empty(info.TraitIds);
+            Assert.Equal("", info.ProfessionId);
+            Assert.Equal(0, info.ProfessionLevel);
+            Assert.False(info.Traded);
+            Assert.Empty(info.ItemInfo);
+            Assert.Equal(VillagerAppearance.UndyedHairColor, info.Appearance.HairColor);
+            Assert.Equal(VillagerAppearance.DefaultSkinColor, info.Appearance.SkinColor);
+            Assert.Equal(VillagerAppearance.DefaultEyeColor, info.Appearance.EyeColor);
+            Assert.Equal(VillagerAppearance.DefaultEyeColor, info.Appearance.EyeColorLeft);
+            Assert.Equal(VillagerAppearance.DefaultGeneValue, info.Appearance.GetGene(VillagerAppearance.GeneSkin));
+            Assert.Equal("", info.Appearance.Hair);
+            Assert.Equal("", info.Appearance.Clothes);
+        }
+
+        [Fact]
+        public void Constructor_WrongValueTypes_UsesDefaults()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard", (Player, 20));
+            entity["Mood"] = new NbtString("Mood", "happy");
+            entity["Memories"] = new NbtString("Memories", "broken");
+            entity["Traits"] = new NbtInt("Traits", 1);
+            entity["VillagerData"] = new NbtString("VillagerData", "broken");
+
+            var info = Create(entity);
+
+            Assert.Equal(0, info.Mood);
+            Assert.Empty(info.Hearts);
+            Assert.Empty(info.TraitIds);
+            Assert.Equal("", info.ProfessionId);
+        }
+
+        [Fact]
+        public void Constructor_UnknownFormat_ReadsAsV1()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard", (Player, 20));
+            entity["MCADataVersion"] = new NbtInt("MCADataVersion", 2);
+
+            var info = Create(entity);
+
+            Assert.Equal(McaDataFormat.Unknown, info.DataFormat);
+            Assert.Equal(20, info.GetHearts(Player));
+            Assert.Equal(TestMCA.PersonalityId, info.PersonalityId);
+        }
+
+        [Fact]
+        public void Constructor_EmptyInventorySlot_IsSkipped()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["Inventory"] = new NbtList("Inventory", NbtTagType.Compound)
+            {
+                new NbtCompound(),
+                new NbtCompound { new NbtString("id", "minecraft:bread"), new NbtByte("Count", 3) },
+            };
+
+            var info = Create(entity);
+
+            var item = Assert.Single(info.ItemInfo);
+            Assert.Equal("minecraft:bread", item.Name);
+            Assert.Equal(3, item.Count);
+        }
+
+        [Fact]
+        public void Constructor_NotCompound_ThrowsInvalidDataException()
+        {
+            Assert.Throws<System.IO.InvalidDataException>(() =>
+                new MCAVillagerInfo(new NbtInt("entity", 1), Player, new PointXZ(0, 0), new PointXZ(1, 2), new PointXZ(1, 2)));
+        }
+
+        [Fact]
+        public void Constructor_NoPosition_ThrowsInvalidDataException()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("Pos");
+
+            Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
+        }
+
+        // ── HasTrait / GetNickname ───────────────────────────────────────────
+
+        [Fact]
+        public void HasTrait_ReturnsWhetherTraitIdExists()
+        {
+            var info = new MCAVillagerInfo { TraitIds = ["mca:weak"] };
+
+            Assert.True(info.HasTrait("mca:weak"));
+            Assert.False(info.HasTrait("mca:tough"));
+        }
+
+        [Fact]
+        public void GetNickname_NoNickname_ReturnsEmpty()
+        {
+            Assert.Equal("", new MCAVillagerInfo().GetNickname(Player));
+        }
+
+        // ── JSON（中間キャッシュ） ──────────────────────────────────────────────
+
+        [Fact]
+        public void Json_RoundTrip_KeepsNewItems()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0), "mca:guard", (Player, 20));
+            ((NbtCompound)entity["Traits"]).Add(new NbtByte("mca:albinism", 1));
+            ((NbtCompound)entity["nicknames"]).Add(new NbtString(Player, "Tarochan"));
+            entity["HairBase"] = new NbtString("HairBase", "mca:skins/layered_hair/base/1.png");
+            entity["HomeVillage"] = new NbtInt("HomeVillage", 5);
+            var info = Create(entity);
+
+            string json = System.Text.Json.JsonSerializer.Serialize(info);
+            var loaded = System.Text.Json.JsonSerializer.Deserialize<MCAVillagerInfo>(json)!;
+
+            Assert.DoesNotContain("\"IsAlbino\"", json);
+            Assert.DoesNotContain("\"IsHairDyed\"", json);
+            Assert.Equal(McaDataFormat.V1, loaded.DataFormat);
+            Assert.Equal(5, loaded.VillageId);
+            Assert.True(loaded.IsAlbino);
+            Assert.Equal("Tarochan", loaded.GetNickname(Player));
+            Assert.Equal("mca:skins/layered_hair/base/1.png", loaded.Appearance.HairLayers.Base);
+            Assert.Equal(info.Appearance.Genes, loaded.Appearance.Genes);
         }
 
         [Fact]
@@ -183,6 +523,14 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(20, copy.Hearts[Player]);
             Assert.NotSame(original.Hearts, copy.Hearts);
             Assert.NotSame(original.CoordinatePos, copy.CoordinatePos);
+            Assert.Equal(original.PersonalityId, copy.PersonalityId);
+            Assert.Equal(original.DataFormat, copy.DataFormat);
+            Assert.NotSame(original.TraitIds, copy.TraitIds);
+            Assert.NotSame(original.Nicknames, copy.Nicknames);
+            Assert.NotSame(original.Appearance, copy.Appearance);
+            Assert.NotSame(original.Appearance.Genes, copy.Appearance.Genes);
+            Assert.NotSame(original.Appearance.HairLayers, copy.Appearance.HairLayers);
+            Assert.Equal(original.Appearance.Hair, copy.Appearance.Hair);
         }
 
         // ── GetHearts ─────────────────────────────────────────────────────────

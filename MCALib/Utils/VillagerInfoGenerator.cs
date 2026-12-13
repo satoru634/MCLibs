@@ -34,8 +34,9 @@ namespace MCALib.Utils
         /// <remarks>
         /// cache_info.json の値と違う（ファイルが無い場合も）ときは、中間キャッシュを消して全体を読み直す。
         /// 1: 職業を表示名ではなく職業 ID（<see cref="MCAVillagerInfo.ProfessionId"/>）で保存するようにした。
+        /// 2: C 形式（MCA 7.7.x）のキーで読むようにし、項目を追加した（見た目を <see cref="MCAVillagerInfo.Appearance"/> にまとめた）。
         /// </remarks>
-        public const int CacheSchemaVersion = 1;
+        public const int CacheSchemaVersion = 2;
 
         /// <summary>
         /// 村人の情報リスト
@@ -51,6 +52,14 @@ namespace MCALib.Utils
         /// 初期化済みフラグ
         /// </summary>
         public bool IsInitialized { get; private set; }
+
+        /// <summary>
+        /// 直前の読み込み（<see cref="StartGenerateInfoAll"/>）で、読み取りに失敗して読み飛ばした村人の数
+        /// </summary>
+        /// <remarks>
+        /// 読み飛ばした村人がいたエンティティファイルは、更新日時を記録せず、次の読み込みでも読み直す（そのため件数は毎回数えられる）。
+        /// </remarks>
+        public int SkippedVillagerCount { get; private set; }
 
         /// <summary>
         /// ゲームディレクトリのパス
@@ -251,6 +260,7 @@ namespace MCALib.Utils
         private void GenerateInfoAll(List<string> entityFileList, IProgress<ProgressInfo> progress)
         {
             int count = 0;
+            SkippedVillagerCount = 0;
             using (_cancelTokenSrc = new CancellationTokenSource())
             {
                 try
@@ -617,7 +627,15 @@ namespace MCALib.Utils
             string nowTimestamp = File.GetLastWriteTime(entityFile).ToString("yyyyMMdd_HHmmss_fff");
 
             // リージョン内のエンティティデータ取得
-            GetRegionEntityData(entityFile, prevTimestamp != nowTimestamp);
+            int skipped = GetRegionEntityData(entityFile, prevTimestamp != nowTimestamp);
+
+            // 読み飛ばした村人がいたファイルは、次の読み込みでも読み直すため、更新日時を記録しない
+            if (skipped > 0)
+            {
+                SkippedVillagerCount += skipped;
+                _entitiesList.Remove(fileName);
+                return;
+            }
 
             // エンティティファイル一覧更新
             if (_entitiesList.ContainsKey(fileName))
@@ -637,17 +655,19 @@ namespace MCALib.Utils
         /// </summary>
         /// <param name="entityFile">エンティティファイル名</param>
         /// <param name="isUpdate">更新フラグ</param>
-        private void GetRegionEntityData(string entityFile, bool isUpdate)
+        /// <returns>読み取りに失敗して読み飛ばした村人の数</returns>
+        private int GetRegionEntityData(string entityFile, bool isUpdate)
         {
             // エンティティファイル名からリージョン座標を取得
             PointXZ regionPos = GetRegionPosFromEntityFileName(entityFile);
             string regionFileName = $"region_{regionPos.X}_{regionPos.Z}.json";
             string intermediatePath = Path.Combine(_regionResultBasePath, regionFileName);
 
+            int skipped = 0;
             if (isUpdate)
             {
                 // タイムスタンプが更新されているファイルだけ処理する
-                VillagerList.AddRange(ProcessingRegionData(entityFile, regionPos, intermediatePath));
+                VillagerList.AddRange(ProcessingRegionData(entityFile, regionPos, intermediatePath, out skipped));
             }
             else
             {
@@ -659,7 +679,7 @@ namespace MCALib.Utils
                 }
             }
 
-            return;
+            return skipped;
         }
 
         /// <summary>
@@ -668,10 +688,12 @@ namespace MCALib.Utils
         /// <param name="entityFile">エンティティファイル名</param>
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="intermediatePath">中間処理結果のパス</param>
+        /// <param name="skipped">読み取りに失敗して読み飛ばした村人の数</param>
         /// <returns>リージョン内のMCA村人リスト</returns>
-        private List<MCAVillagerInfo> ProcessingRegionData(string entityFile, PointXZ regionPos, string intermediatePath)
+        private List<MCAVillagerInfo> ProcessingRegionData(string entityFile, PointXZ regionPos, string intermediatePath, out int skipped)
         {
             List<MCAVillagerInfo> regionVillagerData = new List<MCAVillagerInfo>();
+            skipped = 0;
             MCRegion region = new MCRegion();
             region.ReadFile(entityFile);
 
@@ -688,7 +710,7 @@ namespace MCALib.Utils
                     }
 
                     // チャンク内のエンティティデータを処理
-                    regionVillagerData.AddRange(ProcessingChunkEntityData(chunk, regionPos, new PointXZ(chunkX, chunkZ)));
+                    regionVillagerData.AddRange(ProcessingChunkEntityData(chunk, regionPos, new PointXZ(chunkX, chunkZ), ref skipped));
                 }
             }
 
@@ -703,23 +725,36 @@ namespace MCALib.Utils
         /// <param name="chunk">チャンクデータ(NBTフォーマット)</param>
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="chunkPos">チャンク座標</param>
+        /// <param name="skipped">読み取りに失敗して読み飛ばした村人の数（加算する）</param>
         /// <returns>チャンク内のMCA村人リスト</returns>
-        private List<MCAVillagerInfo> ProcessingChunkEntityData(in NbtTag chunk, PointXZ regionPos, PointXZ chunkPos)
+        private List<MCAVillagerInfo> ProcessingChunkEntityData(in NbtTag chunk, PointXZ regionPos, PointXZ chunkPos, ref int skipped)
         {
             List<MCAVillagerInfo> chunkEntityData = new List<MCAVillagerInfo>();
-            PointXZ worldChunkPos = new PointXZ(chunk["Position"].IntArrayValue[0], chunk["Position"].IntArrayValue[1]);
-
-            foreach (NbtTag entity in (NbtList)chunk["Entities"])
+            int[] position = NbtValueReader.GetIntArray(chunk, "Position");
+            PointXZ worldChunkPos = position.Length >= 2 ? new PointXZ(position[0], position[1]) : new PointXZ();
+            NbtList? entities = NbtValueReader.GetList(chunk, "Entities");
+            if (entities == null)
             {
-                switch (entity["id"].StringValue)
+                return chunkEntityData;
+            }
+
+            foreach (NbtTag entity in entities)
+            {
+                switch (NbtValueReader.GetString(entity, "id"))
                 {
                     // ボートに乗っているエンティティ
                     case "minecraft:boat":
-                        foreach (NbtTag passenger in (NbtList)entity["Passengers"])
+                        NbtList? passengers = NbtValueReader.GetList(entity, "Passengers");
+                        if (passengers == null)
                         {
-                            if (passenger["id"].StringValue == "mca:male_villager" || passenger["id"].StringValue == "mca:female_villager")
+                            break;
+                        }
+
+                        foreach (NbtTag passenger in passengers)
+                        {
+                            if (IsMcaVillager(passenger))
                             {
-                                chunkEntityData.Add(AddVillagerData(passenger, regionPos, chunkPos, worldChunkPos));
+                                AddVillagerData(chunkEntityData, passenger, regionPos, chunkPos, worldChunkPos, ref skipped);
                             }
                         }
 
@@ -728,7 +763,7 @@ namespace MCALib.Utils
                     // MCA村人
                     case "mca:male_villager":
                     case "mca:female_villager":
-                        chunkEntityData.Add(AddVillagerData(entity, regionPos, chunkPos, worldChunkPos));
+                        AddVillagerData(chunkEntityData, entity, regionPos, chunkPos, worldChunkPos, ref skipped);
                         break;
                 }
             }
@@ -737,18 +772,38 @@ namespace MCALib.Utils
         }
 
         /// <summary>
-        /// MCA村人追加
+        /// MCA 村人のエンティティかどうかを返す。
         /// </summary>
+        /// <param name="entity">エンティティデータ(NBTフォーマット)</param>
+        /// <returns>MCA 村人なら true</returns>
+        private static bool IsMcaVillager(NbtTag entity)
+        {
+            string id = NbtValueReader.GetString(entity, "id");
+            return (id == "mca:male_villager") || (id == "mca:female_villager");
+        }
+
+        /// <summary>
+        /// MCA村人追加。読み取りに失敗した村人は読み飛ばして数える（1人の失敗で全体を止めない）。
+        /// </summary>
+        /// <param name="villagers">追加先</param>
         /// <param name="entity">エンティティデータ(NBTフォーマット)</param>
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="chunkPos">チャンク座標</param>
         /// <param name="worldChunkPos">ワールドチャンク座標</param>
-        /// <returns></returns>
-        private MCAVillagerInfo AddVillagerData(in NbtTag entity, PointXZ regionPos, PointXZ chunkPos, PointXZ worldChunkPos)
+        /// <param name="skipped">読み飛ばした村人の数（失敗したら 1 加算する）</param>
+        private void AddVillagerData(List<MCAVillagerInfo> villagers, in NbtTag entity, PointXZ regionPos, PointXZ chunkPos, PointXZ worldChunkPos, ref int skipped)
         {
-            MCAVillagerInfo villager = new MCAVillagerInfo(entity, _playerUUID, regionPos, chunkPos, worldChunkPos);
-            villager.RecordResidenceVillageName(_regidentList);
-            return villager;
+            try
+            {
+                MCAVillagerInfo villager = new MCAVillagerInfo(entity, _playerUUID, regionPos, chunkPos, worldChunkPos);
+                villager.RecordResidenceVillageName(_regidentList);
+                villagers.Add(villager);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                skipped++;
+                Debug.WriteLine($"村人の読み取りに失敗したため読み飛ばしました（リージョン {regionPos}、チャンク {chunkPos}）: {ex}");
+            }
         }
 
         /// <summary>

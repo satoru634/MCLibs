@@ -25,6 +25,11 @@ namespace MCALib.Utils
     public class VillagerSkinGenerator : IDisposable
     {
         /// <summary>
+        /// アルビノの村人のカラーマップの参照位置に掛ける倍率（色を薄くする）
+        /// </summary>
+        public const float AlbinismColormapFactor = 0.1F;
+
+        /// <summary>
         /// ゲームディレクトリのパス
         /// </summary>
         private string _gameDirectory = "";
@@ -265,23 +270,35 @@ namespace MCALib.Utils
         }
 
         /// <summary>
+        /// カラーマップの参照位置に掛ける倍率を取得する（アルビノなら色を薄くする）。
+        /// </summary>
+        /// <param name="data">村人データ</param>
+        /// <returns>倍率</returns>
+        private static float GetColormapFactor(in MCAVillagerInfo data)
+        {
+            return data.IsAlbino ? AlbinismColormapFactor : 1.0F;
+        }
+
+        /// <summary>
         /// 髪の色取得
         /// </summary>
         /// <param name="data">村人データ</param>
-        /// <returns>髪の色</returns>
+        /// <returns>髪の色（BGRA）</returns>
         private Vec4b GetHairColor(in MCAVillagerInfo data)
         {
-            Vec4b color = new Vec4b();
-            if ((data.HairColorBlue > 0.0F) || (data.HairColorGreen > 0.0F) || (data.HairColorRed > 0.0F))
+            VillagerAppearance appearance = data.Appearance;
+            Vec4b color;
+            if (appearance.IsHairDyed)
             {
-                color.Item0 = (byte)CommonLib.ClampFloor<float>(data.HairColorBlue, 255.0F);
-                color.Item1 = (byte)CommonLib.ClampFloor<float>(data.HairColorGreen, 255.0F);
-                color.Item2 = (byte)CommonLib.ClampFloor<float>(data.HairColorRed, 255.0F);
+                // 染めている場合は HairColor（ARGB）の色を使う
+                int hairColor = appearance.HairColor;
+                color = new Vec4b((byte)(hairColor & 0xFF), (byte)((hairColor >> 8) & 0xFF), (byte)((hairColor >> 16) & 0xFF), 255);
             }
             else
             {
-                int x = (int)CommonLib.ClampFloor<float>(data.GenePheomelanin * data.Albinism, (float)(_hairColor.Width - 1));
-                int y = (int)CommonLib.ClampFloor<float>(data.GeneEumelanin * data.Albinism, (float)(_hairColor.Height - 1));
+                float factor = GetColormapFactor(data);
+                int x = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GenePheomelanin) * factor, (float)(_hairColor.Width - 1));
+                int y = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GeneEumelanin) * factor, (float)(_hairColor.Height - 1));
                 color = _hairColor.GetIndexer()[y, x];
             }
 
@@ -296,9 +313,11 @@ namespace MCALib.Utils
         /// <returns>素体画像</returns>
         private Mat<Vec4b> GetBaseSkin(in ResourcesTracker tracker, in MCAVillagerInfo data)
         {
-            Mat<Vec4b> img = GetOriginalSkinPath(tracker, data.GeneSkin, data.Gender);
-            int x = (int)CommonLib.ClampFloor<float>(data.GeneHemoglobin * data.Albinism, (float)(_skinColor.Width - 1));
-            int y = (int)CommonLib.ClampFloor<float>(data.GeneMelanin * data.Albinism, (float)(_skinColor.Height - 1));
+            VillagerAppearance appearance = data.Appearance;
+            float factor = GetColormapFactor(data);
+            Mat<Vec4b> img = GetOriginalSkinPath(tracker, appearance.GetGene(VillagerAppearance.GeneSkin), data.Gender);
+            int x = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GeneHemoglobin) * factor, (float)(_skinColor.Width - 1));
+            int y = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GeneMelanin) * factor, (float)(_skinColor.Height - 1));
             Vec4b color = _skinColor.GetIndexer()[y, x];
             ImageProcessing.ImageMultiply(color, ref img);
             return img;
@@ -312,8 +331,8 @@ namespace MCALib.Utils
         /// <param name="img">レンダリング元の画像</param>
         private void OverlayEye(in ResourcesTracker tracker, in MCAVillagerInfo data, ref Mat<Vec4b> img)
         {
-            int index = (int)Math.Min((float)(CommonDefine.MCAFaceCount - 1), Math.Max(0.0F, data.GeneFace * (float)CommonDefine.MCAFaceCount));
-            string hetero = data.Hetero ? "_hetero" : "";
+            int index = (int)Math.Min((float)(CommonDefine.MCAFaceCount - 1), Math.Max(0.0F, data.Appearance.GetGene(VillagerAppearance.GeneFace) * (float)CommonDefine.MCAFaceCount));
+            string hetero = data.IsHeterochromia ? "_hetero" : "";
             Mat<Vec4b> eyeImg = GetTextureData(tracker, $"mca:skins/face/normal/{data.Gender}/{index}{hetero}.png");
             ImageProcessing.ImageOverlay(eyeImg, ref img);
             return;
@@ -322,12 +341,21 @@ namespace MCALib.Utils
         /// <summary>
         /// 髪のレンダリング
         /// </summary>
+        /// <remarks>
+        /// <see cref="VillagerAppearance.Hair"/> の1枚だけを描く。髪の層（<see cref="VillagerAppearance.HairLayers"/>）は描かないため、
+        /// 7.7.x で髪型の移行を通った村人（Hair が空）は髪が描かれない。
+        /// </remarks>
         /// <param name="tracker">リソーストラッカー</param>
         /// <param name="data">村人データ</param>
         /// <param name="img">レンダリング元の画像</param>
         private void OverlayHair(in ResourcesTracker tracker, in MCAVillagerInfo data, ref Mat<Vec4b> img)
         {
-            Mat<Vec4b> hairImg = GetTextureData(tracker, data.Hair);
+            if (string.IsNullOrEmpty(data.Appearance.Hair))
+            {
+                return;
+            }
+
+            Mat<Vec4b> hairImg = GetTextureData(tracker, data.Appearance.Hair);
             ImageProcessing.ImageMultiply(GetHairColor(data), ref hairImg);
             ImageProcessing.ImageOverlay(hairImg, ref img);
             return;
@@ -341,7 +369,12 @@ namespace MCALib.Utils
         /// <param name="img">レンダリング元の画像</param>
         private void OverlayClothing(in ResourcesTracker tracker, in MCAVillagerInfo data, ref Mat<Vec4b> img)
         {
-            ImageProcessing.ImageOverlay(GetTextureData(tracker, data.Clothes), ref img);
+            if (string.IsNullOrEmpty(data.Appearance.Clothes))
+            {
+                return;
+            }
+
+            ImageProcessing.ImageOverlay(GetTextureData(tracker, data.Appearance.Clothes), ref img);
             return;
         }
     }

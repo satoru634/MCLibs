@@ -331,6 +331,131 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("cached", Assert.Single(generator.VillagerList).UUID);
         }
 
+        [Fact]
+        public async Task StartGenerateInfoAll_CurrentCache_KeepsNewItems()
+        {
+            // 2 回目（キャッシュから読む）でも、追加した項目が失われない
+            using var generator = await CreateGeneratedAsync();
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var resident = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(ResidentUUID));
+            Assert.Equal(McaDataFormat.Legacy, resident.DataFormat);
+            Assert.Equal(TestMCA.PersonalityId, resident.PersonalityId);
+            Assert.Equal(TestMCA.LegacyPersonalityName, resident.PersonalitySourceName);
+            Assert.Equal(TestMCA.HairTexture, resident.Appearance.Hair);
+        }
+
+        /// <summary>
+        /// 住民（衛兵）と、読み取りに失敗する村人（座標が無い）がいるワールドを作成する。
+        /// </summary>
+        private void CreateWorldWithBrokenVillager()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [TestMCA.ToUUIDString(ResidentUUID)], (0, 60, 0), (10, 70, 10)));
+
+            var resident = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:guard");
+            var broken = TestMCA.CreateVillagerNbt(WandererUUID, (8, 64, 8), "minecraft:farmer");
+            broken.Remove("Pos");
+            var outsider = TestMCA.CreateVillagerNbt(OutsiderUUID, (500, 64, 500), "minecraft:farmer");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, resident, broken)),
+                (31, 31, 2, TestMCA.CreateEntityChunk(31, 31, outsider)));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_BrokenVillager_SkipsItAndReadsOthers()
+        {
+            // 1 人の読み取りに失敗しても、読み込み全体は止めず、その村人だけを読み飛ばして数える
+            CreateWorldWithBrokenVillager();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            var progress = new ProgressRecorder();
+
+            await generator.StartGenerateInfoAll(progress);
+
+            Assert.Equal(1, generator.SkippedVillagerCount);
+            Assert.Equal(2, generator.VillagerList.Count);
+            Assert.DoesNotContain(generator.VillagerList, v => v.UUID == TestMCA.ToUUIDString(WandererUUID));
+            Assert.Equal(1, Assert.Single(generator.VillageList).Population);
+            Assert.Equal(100, progress.Reports.Last().ProgressValue);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_BrokenVillager_RereadsFileAndCountsAgain()
+        {
+            // 読み飛ばした村人がいたファイルは更新日時を記録しないので、次の読み込みでも読み直して数える
+            CreateWorldWithBrokenVillager();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(1, generator.SkippedVillagerCount);
+            Assert.Equal(2, generator.VillagerList.Count);
+            var entitiesList = CommonLib.ReadJson<Dictionary<string, string>>(Path.Combine(OutputBasePath, WorldName, "entities_list.json"));
+            Assert.False(entitiesList.ContainsKey("r.0.0.mca"));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_NoBrokenVillager_SkippedCountIsZero()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            Assert.Equal(0, generator.SkippedVillagerCount);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_MixedFormats_ReadsAllVillagers()
+        {
+            // 1 つのワールドに A 形式と C 形式の村人が混ざっていても、どちらも読める
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [TestMCA.ToUUIDString(ResidentUUID), TestMCA.ToUUIDString(WandererUUID)], (0, 60, 0), (10, 70, 10)));
+            var legacy = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:guard", (Player, 20));
+            var v1 = TestMCA.CreateV1VillagerNbt(WandererUUID, (8, 64, 8), "minecraft:farmer", (Player, 30));
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, legacy, v1)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(0, generator.SkippedVillagerCount);
+            var resident = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(ResidentUUID));
+            var wanderer = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(WandererUUID));
+            Assert.Equal(McaDataFormat.Legacy, resident.DataFormat);
+            Assert.Equal(McaDataFormat.V1, wanderer.DataFormat);
+            Assert.Equal(20, resident.GetHearts(Player));
+            Assert.Equal(30, wanderer.GetHearts(Player));
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal(2, village.Population);
+            Assert.Equal(1, village.Guards);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_V1VillagerOnBoat_ReadsPassenger()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath, ("Alpha", [], (0, 60, 0), (10, 70, 10)));
+            var passenger = TestMCA.CreateV1VillagerNbt(ResidentUUID, (5, 64, 5));
+            var boat = new fNbt.NbtCompound
+            {
+                new fNbt.NbtString("id", "minecraft:boat"),
+                new fNbt.NbtList("Passengers", fNbt.NbtTagType.Compound) { passenger },
+            };
+            var emptyBoat = new fNbt.NbtCompound { new fNbt.NbtString("id", "minecraft:boat") };
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, boat, emptyBoat)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(TestMCA.ToUUIDString(ResidentUUID), Assert.Single(generator.VillagerList).UUID);
+        }
+
         // ── FindVillage / FindVillageForTargetRange ───────────────────────────
 
         [Fact]
