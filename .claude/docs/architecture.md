@@ -22,6 +22,7 @@ MCLibs.sln
 | `Common/` | `CommonLib` | 静的ヘルパー。JSON/CSV 読み書き、バージョン比較（`CompareVersion`）、バージョン検出（`GetMinecraftProgramFiles` / `GetMinecraftProgramFilePath`）、ワールド/ディメンション一覧、NBT 文字列化など |
 | | `ImageProcessing` | OpenCV の `Mat<Vec4b>` に対する重ね合わせ・色の乗算・マスク生成 |
 | | `Setting<T>` | JSON 設定ファイルの読み書き |
+| | `NbtValueReader` | NBT の compound から値を読む補助。キーが無いとき・型が違うときは例外にせず既定値を返す。数値は型（byte〜double）を問わず読み、Minecraft と同じ規則で変換する |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス |
 | | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得 |
@@ -48,10 +49,13 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | `Data/` | `CommonDefine` | 定数定義。衛兵として数える職業 ID（`GuardProfessionIds`）、人口に数えない職業 ID（`NonResidentProfessionIds`）、`EntityType`、`AgeState`（Baby=1〜Adult=5）、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
 | | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT から性別・好感度・気分・年齢・職業 ID（`ProfessionId`）・交易済み・住んでいる村・服/髪・遺伝子（肌/髪の色、顔、肌の種類）・アルビノ/オッドアイ・インベントリを取得する。職業の表示名（`Profession`）は職業 ID から表示言語で求める。`GetHearts` で好感度（記録がなければ 0）、`GetSummary` で表示用の要約を返す |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
+| | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村の名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率 |
 | | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
 | | `VillagerSkinGenerator` | 村人の遺伝子・髪・服などの情報から 64x64 のスキン画像を合成する。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
+| `Utils/Format/` | `McaFormatDetector` | 村人の NBT から形式（`McaDataFormat`）を判定する（村人1人ごと） |
+| | `McaEntityNormalizer`、`McaNormalizationResult` | A・B 形式の村人の NBT を C 形式に変換する（MCA 7.7.x の `McaDataFixers.update`・`PersonalityAndTraitsFix` の移植）。元の NBT はコピーしてから変換し、変換後の NBT・元の形式・変換前の性格の名前を返す（「MCA のデータの形式の変換」の節） |
 | `Resources/` | `MCAStrings`、`Strings.resx`（日本語・既定）、`Strings.en.resx`（英語） | MCALib が作る表示文言（職業・性別・年齢の段階の名前、進捗、エラー）。言語は `MCAStrings.Culture` で指定し、未指定（null）なら日本語。職業名のキーは `Profession_<職業 ID>`。英語はサテライトアセンブリにせず本体に埋め込む（[quirks.md](quirks.md)） |
 
 ## MCA 村・村人情報の読み込みの流れ（`VillagerInfoGenerator`）
@@ -82,6 +86,20 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。
 - `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。
 - `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。
+
+## MCA のデータの形式の変換（`McaFormatDetector`・`McaEntityNormalizer`）
+
+MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の PascalCase 化、性格の ID 化など）。1つのワールドに新旧の形式が混ざるため、村人1人ごとに形式を判定し、C 形式にそろえてから読みます。規則の詳細は利用側ツール（MCACivilRegistryTool）の `docs/mca-version-differences.md` にあります。
+
+1. **判定**（`McaFormatDetector.Detect`）
+   - `MCADataVersion`（数値）が 1 なら `V1`、2 以上なら `Unknown`。無い（0 以下・数値でない）ときは、`HairColor`・`HairStyle`・`Skin` のどれかがあれば `Transitional`、無ければ `Legacy`。
+2. **変換**（`McaEntityNormalizer.Normalize`）。`Legacy`・`Transitional` だけ変換し、`V1`・`Unknown` はコピーをそのまま返します。
+   - キー名を対応表（`LegacyKeys`。MCA の `LEGACY_KEYS` と同じ 37 件）で変えます。旧キーと新キーが両方あるときは新キーの値を残し、表に無いキーはそのまま残します。
+   - 性格：数値は順番で ID に（範囲外は `mca:unassigned`）、文字列は小文字にして名前空間 `mca` の古い名前（`witty` など）を新しい名前に変えます。ATHLETIC は `mca:unassigned` にし、特性 `mca:athletic` を足します。
+   - 特性：キーを小文字にし、`:` が無ければ `mca:` を付けます（名前空間付きのキーが優先）。
+   - 髪の色：`HairColor` が無いときだけ、`hair_color_*`（float 3つ）から ARGB の int を作ります（3つとも 0 以下なら `0xFF000000`＝染めていない）。
+   - 最後に `MCADataVersion` を 1 にします。旧来の入れ子の形式（`MCAData` の compound）は、中身を変換して直下に移します。
+   - 結果の `SourcePersonalityName` は変換前の性格の名前（`witty` など）で、性格の表示名を jar のバージョンに合わせて引くために使います。
 
 ## MCA 村人のスキン生成の流れ（`VillagerSkinGenerator`）
 

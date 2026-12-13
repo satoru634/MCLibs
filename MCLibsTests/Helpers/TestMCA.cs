@@ -114,8 +114,41 @@ namespace MCLibsTests.Helpers
         }
 
         /// <summary>
-        /// MCA 村人のエンティティ NBT（男性）を作成する。
+        /// テスト用の村人の性格（A・B 形式の順番。3 = FRIENDLY）
         /// </summary>
+        public const int LegacyPersonality = 3;
+
+        /// <summary>
+        /// テスト用の村人の性格（C 形式の ID。<see cref="LegacyPersonality"/> を変換したもの）
+        /// </summary>
+        public const string PersonalityId = "mca:friendly";
+
+        /// <summary>
+        /// テスト用の村人の変換前の性格の名前（<see cref="LegacyPersonality"/> の名前）
+        /// </summary>
+        public const string LegacyPersonalityName = "friendly";
+
+        /// <summary>
+        /// 染めていない髪の色（B・C 形式の HairColor）
+        /// </summary>
+        public const int UndyedHairColor = unchecked((int)0xFF000000);
+
+        /// <summary>
+        /// 肌の色の既定値（B・C 形式の SkinColor。遺伝子で決める）
+        /// </summary>
+        public const int DefaultSkinColor = unchecked((int)0xFF000000);
+
+        /// <summary>
+        /// 目の色・左目の色の既定値（B・C 形式の EyeColor・EyeColorLeft。遺伝子で決める）
+        /// </summary>
+        public const int DefaultEyeColor = unchecked((int)0xFFFFFFFF);
+
+        /// <summary>
+        /// MCA 村人のエンティティ NBT（男性、A 形式＝7.6.12〜7.6.27）を作成する。
+        /// </summary>
+        /// <remarks>
+        /// <see cref="CreateTransitionalVillagerNbt"/>（B 形式）・<see cref="CreateV1VillagerNbt"/>（C 形式）と同じ村人を表す。
+        /// </remarks>
         /// <param name="uuid">村人の UUID（int 4つ）</param>
         /// <param name="pos">座標</param>
         /// <param name="profession">職業 ID</param>
@@ -123,25 +156,15 @@ namespace MCLibsTests.Helpers
         /// <returns>村人の NBT</returns>
         public static NbtCompound CreateVillagerNbt(int[] uuid, (double x, double y, double z) pos, string profession = "mca:guard", params (string uuid, int hearts)[] memories)
         {
-            var memoriesTag = new NbtCompound("memories");
-            foreach (var memory in memories)
-            {
-                memoriesTag.Add(new NbtCompound(memory.uuid) { new NbtInt("hearts", memory.hearts) });
-            }
-
-            return new NbtCompound
-            {
-                new NbtString("id", "mca:male_villager"),
-                new NbtList("Pos", NbtTagType.Double) { new NbtDouble(pos.x), new NbtDouble(pos.y), new NbtDouble(pos.z) },
-                new NbtString("villagerName", "Taro"),
+            var entity = CreateVillagerBase(uuid, pos, profession);
+            entity.AddRange(
+            [
+                CreateMemories("memories", memories),
                 new NbtInt("gender", 1),
-                new NbtIntArray("UUID", uuid),
-                memoriesTag,
                 new NbtInt("mood", 10),
                 new NbtInt("ageState", 5),
                 new NbtInt("hasBaby", 0),
-                new NbtInt("Xp", 0),
-                new NbtCompound("VillagerData") { new NbtString("profession", profession) },
+                new NbtInt("personality", LegacyPersonality),
                 new NbtString("clothes", ClothesTexture),
                 new NbtString("hair", HairTexture),
                 new NbtFloat("gene_eumelanin", 0.0F),
@@ -154,8 +177,139 @@ namespace MCLibsTests.Helpers
                 new NbtFloat("hair_color_green", 0.0F),
                 new NbtFloat("hair_color_red", 0.0F),
                 new NbtCompound("traits"),
+            ]);
+            return entity;
+        }
+
+        /// <summary>
+        /// MCA 村人のエンティティ NBT（男性、B 形式＝7.6.28-beta.1〜beta.10）を作成する。
+        /// </summary>
+        /// <remarks>
+        /// A 形式のキーのうち髪の色（<c>hair_color_*</c>）が <c>HairColor</c> に変わり、見た目のキー（<c>Skin</c>・<c>HairStyle</c>・髪の層・<c>EyeColor</c> など）が増えたもの。
+        /// そのほかのキーは A 形式と同じ。<see cref="CreateVillagerNbt"/> と同じ村人を表す。
+        /// </remarks>
+        /// <param name="uuid">村人の UUID（int 4つ）</param>
+        /// <param name="pos">座標</param>
+        /// <param name="profession">職業 ID</param>
+        /// <param name="memories">memories に登録する UUID 文字列と好感度の組</param>
+        /// <returns>村人の NBT</returns>
+        public static NbtCompound CreateTransitionalVillagerNbt(int[] uuid, (double x, double y, double z) pos, string profession = "mca:guard", params (string uuid, int hearts)[] memories)
+        {
+            var entity = CreateVillagerBase(uuid, pos, profession);
+            entity.AddRange(
+            [
+                CreateMemories("memories", memories),
+                new NbtInt("gender", 1),
+                new NbtInt("mood", 10),
+                new NbtInt("ageState", 5),
+                new NbtInt("hasBaby", 0),
+                new NbtInt("personality", LegacyPersonality),
+                new NbtString("clothes", ClothesTexture),
+                new NbtString("hair", HairTexture),
+                new NbtFloat("gene_eumelanin", 0.0F),
+                new NbtFloat("gene_face", 0.0F),
+                new NbtFloat("gene_hemoglobin", 0.0F),
+                new NbtFloat("gene_melanin", 0.0F),
+                new NbtFloat("gene_pheomelanin", 0.0F),
+                new NbtFloat("gene_skin", 0.0F),
+                new NbtFloat("gene_eyebrightness", 0.5F),
+                new NbtCompound("traits"),
+            ]);
+            entity.AddRange(CreateAppearanceTags());
+            return entity;
+        }
+
+        /// <summary>
+        /// MCA 村人のエンティティ NBT（男性、C 形式＝7.7.0-beta.1 以降。<c>MCADataVersion: 1</c>）を作成する。
+        /// </summary>
+        /// <remarks>
+        /// MCA のキーは PascalCase、性格は名前空間付きの ID。<see cref="CreateVillagerNbt"/> と同じ村人を表す。
+        /// 髪は、7.7.x の髪型の移行（<c>Hair</c> を髪型と層に置き換える）をまだ通っていない状態とし、<c>Hair</c> に値を入れ、<c>HairStyle</c> と層は空にする。
+        /// </remarks>
+        /// <param name="uuid">村人の UUID（int 4つ）</param>
+        /// <param name="pos">座標</param>
+        /// <param name="profession">職業 ID</param>
+        /// <param name="memories">Memories に登録する UUID 文字列と好感度の組</param>
+        /// <returns>村人の NBT</returns>
+        public static NbtCompound CreateV1VillagerNbt(int[] uuid, (double x, double y, double z) pos, string profession = "mca:guard", params (string uuid, int hearts)[] memories)
+        {
+            var entity = CreateVillagerBase(uuid, pos, profession);
+            entity.AddRange(
+            [
+                new NbtInt("MCADataVersion", 1),
+                CreateMemories("Memories", memories),
+                new NbtInt("Gender", 1),
+                new NbtInt("Mood", 10),
+                new NbtInt("AgeState", 5),
+                new NbtInt("HasBaby", 0),
+                new NbtString("Personality", PersonalityId),
+                new NbtString("Clothes", ClothesTexture),
+                new NbtString("Hair", HairTexture),
+                new NbtFloat("GeneEumelanin", 0.0F),
+                new NbtFloat("GeneFace", 0.0F),
+                new NbtFloat("GeneHemoglobin", 0.0F),
+                new NbtFloat("GeneMelanin", 0.0F),
+                new NbtFloat("GenePheomelanin", 0.0F),
+                new NbtFloat("GeneSkin", 0.0F),
+                new NbtFloat("GeneEyeBrightness", 0.5F),
+                new NbtCompound("Traits"),
+                new NbtCompound("nicknames"),
+            ]);
+            entity.AddRange(CreateAppearanceTags());
+            return entity;
+        }
+
+        /// <summary>
+        /// 形式によらない村人のキー（エンティティ ID、座標、名前、UUID、職業、経験値、インベントリ）を作成する。
+        /// </summary>
+        private static NbtCompound CreateVillagerBase(int[] uuid, (double x, double y, double z) pos, string profession)
+        {
+            return new NbtCompound
+            {
+                new NbtString("id", "mca:male_villager"),
+                new NbtList("Pos", NbtTagType.Double) { new NbtDouble(pos.x), new NbtDouble(pos.y), new NbtDouble(pos.z) },
+                new NbtString("villagerName", "Taro"),
+                new NbtIntArray("UUID", uuid),
+                new NbtInt("Xp", 0),
+                new NbtCompound("VillagerData") { new NbtString("profession", profession) },
                 new NbtList("Inventory", NbtTagType.Compound),
             };
+        }
+
+        /// <summary>
+        /// プレイヤーとの記憶（好感度）の compound を作成する。
+        /// </summary>
+        private static NbtCompound CreateMemories(string key, (string uuid, int hearts)[] memories)
+        {
+            var memoriesTag = new NbtCompound(key);
+            foreach (var memory in memories)
+            {
+                memoriesTag.Add(new NbtCompound(memory.uuid) { new NbtInt("hearts", memory.hearts) });
+            }
+
+            return memoriesTag;
+        }
+
+        /// <summary>
+        /// B・C 形式で増えた見た目のキー（すべて既定値＝指定なし）を作成する。
+        /// </summary>
+        private static NbtTag[] CreateAppearanceTags()
+        {
+            return
+            [
+                new NbtString("Skin", ""),
+                new NbtInt("SkinColor", DefaultSkinColor),
+                new NbtString("HairStyle", ""),
+                new NbtString("HairBase", ""),
+                new NbtString("HairBangs", ""),
+                new NbtString("HairBack", ""),
+                new NbtString("HairFront", ""),
+                new NbtString("HairExtra", ""),
+                new NbtInt("HairColor", UndyedHairColor),
+                new NbtInt("EyeColor", DefaultEyeColor),
+                new NbtInt("EyeColorLeft", DefaultEyeColor),
+                new NbtByte("ClothingLocked", 0),
+            ];
         }
 
         /// <summary>
