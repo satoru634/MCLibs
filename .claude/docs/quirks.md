@@ -12,7 +12,7 @@
 ## MCALib（MCA Reborn）の前提
 
 - MCA の村人はエンティティ ID `mca:male_villager` / `mca:female_villager`、村の情報は `<ワールド>/data/mca_villages.dat` にある前提です。村人の NBT のキーは MCA Reborn の保存形式に依存します。
-  - `MCAVillagerInfo` は、NBT を C 形式（7.7.x の形式）に変換してから C 形式のキーだけを読みます（`McaEntityNormalizer`）。A・B・C 形式の村人が混ざったワールドも読めます。MCA のキーが無いときは MCA の既定値（村 ID は -1、性格は `mca:unassigned`、髪の色は `0xFF000000`、遺伝子は 0.5 など）にします。遺伝子・感染進行度が NaN や無限大のときも既定値にします。座標（`Pos`）と UUID（4 要素の整数配列）は必須で、読めなければ `InvalidDataException` にします（`VillagerInfoGenerator` はその村人を読み飛ばして数えます）。
+  - `MCAVillagerInfo` は、NBT を C 形式（7.7.x の形式）に変換してから C 形式のキーだけを読みます（`McaEntityNormalizer`）。A・B・C 形式の村人が混ざったワールドも読めます。MCA のキーが無いときは MCA の既定値（村 ID は -1、性格は `mca:unassigned`、髪の色は `0xFF000000`、遺伝子は 0.5 など）にします。遺伝子・感染進行度が NaN や無限大のときも既定値にします。性別は `Gender` が 1（男性）・2（女性）ならその値を使い、0（未設定）・3（中性）・無い・読めないときはエンティティ ID（`mca:male_villager` / `mca:female_villager`）から求めます。座標（`Pos`）と UUID（4 要素の整数配列）は必須で、読めなければ `InvalidDataException` にします（`VillagerInfoGenerator` はその村人を読み飛ばして数えます）。
   - インベントリのアイテム数は、1.20.4 までの `Count` と 1.20.5 以降の `count` の両方を読みます（どちらも無ければ 1）。1.20.5 以降のアイテムの `components` は、まだアイテム名に含めていません（`tag` だけ）。
   - 新しい形式の変換規則は MCA 7.7.3 のソースの移植です。MCA が形式を変えたら（`MCADataVersion` が 2 以上）、変換は行わずに C 形式として読み、読めない項目は既定値になります。
   - 遺伝子の既定値は 0.5 です。遺伝子を持たない `MCAVillagerInfo` を手で作ると、素体は 2 番・顔は 11 番を探します（テストでスキンを作るときは遺伝子を 0 にそろえています）。

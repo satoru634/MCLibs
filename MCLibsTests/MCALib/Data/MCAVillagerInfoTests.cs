@@ -452,6 +452,54 @@ namespace MCLibsTests.MCALib.Data
             Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
         }
 
+        [Theory]
+        [InlineData(1, "mca:female_villager", "male")]       // Gender が男性ならエンティティ ID より優先
+        [InlineData(2, "mca:male_villager", "female")]       // Gender が女性ならエンティティ ID より優先
+        [InlineData(0, "mca:male_villager", "male")]         // 未設定はエンティティ ID から
+        [InlineData(0, "mca:female_villager", "female")]
+        [InlineData(3, "mca:male_villager", "male")]         // 中性もエンティティ ID から
+        public void Constructor_GenderValue_DeterminesGender(int gender, string entityId, string expected)
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["Gender"] = new NbtInt("Gender", gender);
+            entity["id"] = new NbtString("id", entityId);
+
+            Assert.Equal(expected, Create(entity).Gender);
+        }
+
+        [Theory]
+        [InlineData("mca:male_villager", "male")]
+        [InlineData("mca:female_villager", "female")]
+        public void Constructor_GenderMissing_UsesEntityId(string entityId, string expected)
+        {
+            // Gender が無いときに一律 female にせず、エンティティ ID から求める
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("Gender");
+            entity["id"] = new NbtString("id", entityId);
+
+            Assert.Equal(expected, Create(entity).Gender);
+        }
+
+        [Fact]
+        public void Constructor_GenderWrongType_UsesEntityId()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["Gender"] = new NbtString("Gender", "female");
+            entity["id"] = new NbtString("id", "mca:male_villager");
+
+            Assert.Equal("male", Create(entity).Gender);
+        }
+
+        [Fact]
+        public void Constructor_LegacyGenderMissing_UsesEntityId()
+        {
+            // A 形式（gender）でも同じ
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("gender");
+
+            Assert.Equal("male", Create(entity).Gender);
+        }
+
         [Fact]
         public void Constructor_NoUUID_ThrowsInvalidDataException()
         {

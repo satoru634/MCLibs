@@ -769,8 +769,8 @@ namespace MCALib.Utils
                         break;
 
                     // MCA村人
-                    case "mca:male_villager":
-                    case "mca:female_villager":
+                    case CommonDefine.MaleVillagerEntityId:
+                    case CommonDefine.FemaleVillagerEntityId:
                         AddVillagerData(chunkEntityData, entity, regionPos, chunkPos, worldChunkPos, ref skipped);
                         break;
                 }
@@ -787,7 +787,7 @@ namespace MCALib.Utils
         private static bool IsMcaVillager(NbtTag entity)
         {
             string id = NbtValueReader.GetString(entity, "id");
-            return (id == "mca:male_villager") || (id == "mca:female_villager");
+            return (id == CommonDefine.MaleVillagerEntityId) || (id == CommonDefine.FemaleVillagerEntityId);
         }
 
         /// <summary>

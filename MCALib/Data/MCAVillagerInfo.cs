@@ -357,7 +357,7 @@ namespace MCALib.Data
             // 村人の基本情報を取得
             UUID = CommonLib.ConvertUUID(uuid);
             Name = NbtValueReader.GetString(data, "villagerName");
-            Gender = NbtValueReader.GetInt(data, "Gender") == 1 ? "male" : "female";
+            Gender = ReadGender(data);
 
             // プレイヤーとの記憶(好感度)がある場合だけ登録する
             NbtCompound? memory = NbtValueReader.GetCompound(NbtValueReader.GetCompound(data, "Memories"), playerUUID);
@@ -403,6 +403,22 @@ namespace MCALib.Data
             // 村人のスキンに関する情報を取得
             Appearance = new VillagerAppearance(data);
             return;
+        }
+
+        /// <summary>
+        /// 性別を読む。Gender が男性（1）・女性（2）ならその値を使い、
+        /// 未設定（0）・中性（3）・無い・読めないときはエンティティ ID（mca:male_villager / mca:female_villager）から求める。
+        /// </summary>
+        /// <param name="data">C 形式の村人の NBT</param>
+        /// <returns>"male" または "female"</returns>
+        private static string ReadGender(NbtCompound data)
+        {
+            return NbtValueReader.GetInt(data, "Gender") switch
+            {
+                CommonDefine.GenderMale => "male",
+                CommonDefine.GenderFemale => "female",
+                _ => NbtValueReader.GetString(data, "id") == CommonDefine.MaleVillagerEntityId ? "male" : "female",
+            };
         }
 
         /// <summary>

@@ -25,6 +25,26 @@ namespace MCALib.Data
         public static readonly IReadOnlySet<string> NonResidentProfessionIds = new HashSet<string> { "mca:outlaw" };
 
         /// <summary>
+        /// MCA の男性の村人のエンティティ ID
+        /// </summary>
+        public const string MaleVillagerEntityId = "mca:male_villager";
+
+        /// <summary>
+        /// MCA の女性の村人のエンティティ ID
+        /// </summary>
+        public const string FemaleVillagerEntityId = "mca:female_villager";
+
+        /// <summary>
+        /// MCA の性別の値（Gender）：男性。0 は未設定、3 は中性
+        /// </summary>
+        public const int GenderMale = 1;
+
+        /// <summary>
+        /// MCA の性別の値（Gender）：女性
+        /// </summary>
+        public const int GenderFemale = 2;
+
+        /// <summary>
         /// 特性の ID：アルビノ（C 形式。A・B 形式の ALBINISM）
         /// </summary>
         public const string AlbinismTraitId = "mca:albinism";
