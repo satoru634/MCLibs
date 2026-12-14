@@ -59,6 +59,26 @@ namespace MCLibsTests.MCToolsCommonLib.Common
             Assert.Equal("{Potion:minecraft:healing}", item.Tag);
         }
 
+        [Fact]
+        public void Read_LoreStringList_ReadsTagWithoutException()
+        {
+            // display.Lore などの文字列のリストを持つアイテムでも読める
+            var tag = new NbtCompound
+            {
+                new NbtCompound("display")
+                {
+                    new NbtString("Name", "{\"text\":\"Blade\"}"),
+                    new NbtList("Lore", NbtTagType.String) { new NbtString("line1"), new NbtString("line2") },
+                },
+                new NbtList("CanDestroy", NbtTagType.String) { new NbtString("minecraft:stone") },
+            };
+
+            var item = _reader.Read(TestMCA.CreateItemNbt("minecraft:iron_sword", 1, tag))!;
+
+            Assert.Equal("Blade", item.CustomName);
+            Assert.Equal("{display:{Name:{\"text\":\"Blade\"},Lore:[line1,line2]},CanDestroy:[minecraft:stone]}", item.Tag);
+        }
+
         // ── 空のスロット ──────────────────────────────────────────────────────
 
         [Fact]
@@ -161,6 +181,44 @@ namespace MCLibsTests.MCToolsCommonLib.Common
             var item = _reader.Read(TestMCA.CreateItemNbt("minecraft:iron_sword", 1, tag))!;
 
             Assert.Equal("minecraft:unbreaking", Assert.Single(item.Enchantments).Id);
+        }
+
+        [Fact]
+        public void Read_EnchantedBook_ReadsStoredEnchantments()
+        {
+            // エンチャントの本は StoredEnchantments に記録している
+            var tag = new NbtCompound
+            {
+                new NbtList("StoredEnchantments", NbtTagType.Compound)
+                {
+                    new NbtCompound { new NbtString("id", "minecraft:mending"), new NbtShort("lvl", 1) },
+                },
+            };
+
+            var item = _reader.Read(TestMCA.CreateItemNbt(TagItemStackReader.EnchantedBookId, 1, tag))!;
+
+            Assert.Equal(new[] { ("minecraft:mending", 1) }, item.Enchantments.Select(e => (e.Id, e.Level)));
+        }
+
+        [Fact]
+        public void Read_NotEnchantedBook_IgnoresStoredEnchantments()
+        {
+            // 本以外は StoredEnchantments を読まない（Minecraft と同じ）
+            var tag = new NbtCompound
+            {
+                new NbtList("StoredEnchantments", NbtTagType.Compound)
+                {
+                    new NbtCompound { new NbtString("id", "minecraft:mending"), new NbtShort("lvl", 1) },
+                },
+                new NbtList("Enchantments", NbtTagType.Compound)
+                {
+                    new NbtCompound { new NbtString("id", "minecraft:unbreaking"), new NbtShort("lvl", 3) },
+                },
+            };
+
+            var item = _reader.Read(TestMCA.CreateItemNbt("minecraft:diamond_pickaxe", 1, tag))!;
+
+            Assert.Equal(new[] { ("minecraft:unbreaking", 3) }, item.Enchantments.Select(e => (e.Id, e.Level)));
         }
 
         // ── 型が違う値 ────────────────────────────────────────────────────────

@@ -34,6 +34,9 @@ namespace MCToolsCommonLib.BaseData
         /// <summary>
         /// エンチャントの一覧（付いている順）
         /// </summary>
+        /// <remarks>
+        /// エンチャントの本では、本に記録したエンチャント（1.20.1 の <c>StoredEnchantments</c>）を入れる。
+        /// </remarks>
         public List<ItemEnchantment> Enchantments { get; set; }
 
         /// <summary>

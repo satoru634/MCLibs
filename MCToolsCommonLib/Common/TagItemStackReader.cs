@@ -31,6 +31,11 @@ namespace MCToolsCommonLib.Common
         public const int MaxEnchantmentLevel = 255;
 
         /// <summary>
+        /// エンチャントの本のアイテム ID（エンチャントを <c>StoredEnchantments</c> に持つ）
+        /// </summary>
+        public const string EnchantedBookId = "minecraft:enchanted_book";
+
+        /// <summary>
         /// 共有のインスタンス（状態を持たない）
         /// </summary>
         public static TagItemStackReader Instance { get; } = new TagItemStackReader();
@@ -38,6 +43,7 @@ namespace MCToolsCommonLib.Common
         /// <inheritdoc/>
         /// <remarks>
         /// <c>Count</c> が無いときは 1.20.5 以降の <c>count</c> を読み、それも無ければ 1 とする（<see cref="CommonLib.GetItemInfo"/> と同じ）。
+        /// エンチャントは <c>tag.Enchantments</c> から読む。エンチャントの本（<see cref="EnchantedBookId"/>）だけは <c>tag.StoredEnchantments</c> から読む。
         /// </remarks>
         public ItemStackInfo? Read(NbtTag? item)
         {
@@ -63,7 +69,9 @@ namespace MCToolsCommonLib.Common
             info.Tag = CommonLib.GenerateDataTagCompound(tag);
             info.Damage = NbtValueReader.GetInt(tag, "Damage");
             info.CustomName = JsonTextComponent.ToPlainText(NbtValueReader.GetString(NbtValueReader.GetCompound(tag, "display"), "Name"));
-            info.Enchantments = ReadEnchantments(NbtValueReader.GetList(tag, "Enchantments"));
+            // エンチャントの本は、付いているエンチャントではなく本に記録したエンチャント（StoredEnchantments）を読む
+            string enchantmentsKey = (id == EnchantedBookId) ? "StoredEnchantments" : "Enchantments";
+            info.Enchantments = ReadEnchantments(NbtValueReader.GetList(tag, enchantmentsKey));
             return info;
         }
 
