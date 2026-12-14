@@ -8,6 +8,8 @@ namespace MCToolsCommonLib.Common
     /// <remarks>
     /// 数値は、Minecraft と同じく数値の型（byte・short・int・long・float・double）を問わず読み、要求された型に変換する。
     /// 小数から整数への変換は切り捨て（負の方向）で、型の範囲を超える値は範囲内に丸める。NaN は 0 とする。
+    /// 小数を返すメソッド（<see cref="GetFloat"/>・<see cref="GetDouble"/>）は、NaN・無限大を既定値にする
+    /// （JSON に書けず、計算にも使えないため）。double から float に変換して無限大になる値も同じ。
     /// </remarks>
     public static class NbtValueReader
     {
@@ -115,17 +117,26 @@ namespace MCToolsCommonLib.Common
         /// </summary>
         /// <param name="tag">compound のタグ</param>
         /// <param name="key">キー</param>
-        /// <param name="defaultValue">キーが無いとき・数値でないときの値</param>
+        /// <param name="defaultValue">キーが無いとき・数値でないとき・NaN や無限大のときの値</param>
         /// <returns>値</returns>
         static public float GetFloat(NbtTag? tag, string key, float defaultValue = 0.0F)
         {
             NbtTag? child = GetTag(tag, key);
+            float result;
             if (child is NbtFloat f)
             {
-                return f.Value;
+                result = f.Value;
+            }
+            else if (TryGetNumber(child, out double value))
+            {
+                result = (float)value;
+            }
+            else
+            {
+                return defaultValue;
             }
 
-            return TryGetNumber(child, out double value) ? (float)value : defaultValue;
+            return float.IsFinite(result) ? result : defaultValue;
         }
 
         /// <summary>
@@ -133,11 +144,11 @@ namespace MCToolsCommonLib.Common
         /// </summary>
         /// <param name="tag">compound のタグ</param>
         /// <param name="key">キー</param>
-        /// <param name="defaultValue">キーが無いとき・数値でないときの値</param>
+        /// <param name="defaultValue">キーが無いとき・数値でないとき・NaN や無限大のときの値</param>
         /// <returns>値</returns>
         static public double GetDouble(NbtTag? tag, string key, double defaultValue = 0.0)
         {
-            return TryGetNumber(GetTag(tag, key), out double value) ? value : defaultValue;
+            return TryGetNumber(GetTag(tag, key), out double value) && double.IsFinite(value) ? value : defaultValue;
         }
 
         /// <summary>

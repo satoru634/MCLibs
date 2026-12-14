@@ -22,7 +22,7 @@ MCLibs.sln
 | `Common/` | `CommonLib` | 静的ヘルパー。JSON/CSV 読み書き、バージョン比較（`CompareVersion`）、バージョン検出（`GetMinecraftProgramFiles` / `GetMinecraftProgramFilePath`）、ワールド/ディメンション一覧、NBT 文字列化など |
 | | `ImageProcessing` | OpenCV の `Mat<Vec4b>` に対する重ね合わせ・色の乗算・マスク生成 |
 | | `Setting<T>` | JSON 設定ファイルの読み書き |
-| | `NbtValueReader` | NBT の compound から値を読む補助。キーが無いとき・型が違うときは例外にせず既定値を返す。数値は型（byte〜double）を問わず読み、Minecraft と同じ規則で変換する |
+| | `NbtValueReader` | NBT の compound から値を読む補助。キーが無いとき・型が違うときは例外にせず既定値を返す。数値は型（byte〜double）を問わず読み、Minecraft と同じ規則で変換する。小数（`GetFloat`・`GetDouble`）の NaN・無限大は既定値にする（JSON に書けないため） |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス |
 | | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得 |
@@ -74,8 +74,9 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 3. **村人の読み込み**（`GenerateInfoAll`、`Task.Run` で別スレッド実行）
    - `entities/*.mca`（ファイル名 `r.<X>.<Z>.mca` からリージョン座標を取得）を順に処理し、1ファイルごとに `IProgress<ProgressInfo>` へ進捗を通知します。`CancelGenerate` でキャンセルできます。
    - ファイルの最終更新日時が `entities_list.json` の値と異なる場合だけ、`MCRegion` で 32x32 チャンクを読み、`_region/region_<X>_<Z>.json` に中間結果を保存します。同じ場合は中間結果の JSON を読み込みます。
+   - チャンクの `Position` が無いときは、リージョン座標×32＋リージョン内のチャンク座標をワールドチャンク座標にします。
    - チャンクの `Entities` のうち、ID が `mca:male_villager` / `mca:female_villager` のもの、および `minecraft:boat` の `Passengers` にいる MCA 村人を `MCAVillagerInfo` にします。住民リストにあれば住んでいる村の名前を設定します（なければ `"-"`）。
-   - 1人の村人の読み取りに失敗しても（座標が無いなど）、全体は止めずにその村人を読み飛ばし、`SkippedVillagerCount` に数えます。読み飛ばした村人がいたエンティティファイルは `entities_list.json` に更新日時を記録しないので、次の読み込みでも読み直します（件数は毎回数えられます）。
+   - 1人の村人の読み取りに失敗しても（座標・UUID が読めないなど）、全体は止めずにその村人を読み飛ばし、`SkippedVillagerCount` に数えます。読み飛ばした村人がいたエンティティファイルは `entities_list.json` に更新日時を記録しないので、次の読み込みでも読み直します（件数は毎回数えられます）。
 4. **村の集計**（`UpdateVillageInfo`）
    - 村ごとに `SelectVillagers` で村人を集め、職業 ID が `NonResidentProfessionIds`（無法者）以外を人口、`GuardProfessionIds`（衛兵・弓兵）を衛兵として数え、衛兵率を算出します。表示名は言語で変わるため、職業 ID で判定します。村の一覧は名前順に並べます。
    - 最後に `entities_list.json` と `cache_info.json` を更新します。キャンセルしたときは更新しません。

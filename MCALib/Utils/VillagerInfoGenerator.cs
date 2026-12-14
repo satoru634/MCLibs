@@ -39,6 +39,11 @@ namespace MCALib.Utils
         public const int CacheSchemaVersion = 2;
 
         /// <summary>
+        /// 1 つのリージョンの 1 辺のチャンク数。
+        /// </summary>
+        private const int ChunksPerRegion = 32;
+
+        /// <summary>
         /// 村人の情報リスト
         /// </summary>
         public List<MCAVillagerInfo> VillagerList { get; private set; }
@@ -698,9 +703,9 @@ namespace MCALib.Utils
             region.ReadFile(entityFile);
 
             // チャンク毎に処理
-            for (int chunkX = 0; chunkX < 32; chunkX++)
+            for (int chunkX = 0; chunkX < ChunksPerRegion; chunkX++)
             {
-                for (int chunkZ = 0; chunkZ < 32; chunkZ++)
+                for (int chunkZ = 0; chunkZ < ChunksPerRegion; chunkZ++)
                 {
                     // チャンクデータ取得
                     NbtTag? chunk = region.GetChunkData(chunkX, chunkZ);
@@ -730,8 +735,11 @@ namespace MCALib.Utils
         private List<MCAVillagerInfo> ProcessingChunkEntityData(in NbtTag chunk, PointXZ regionPos, PointXZ chunkPos, ref int skipped)
         {
             List<MCAVillagerInfo> chunkEntityData = new List<MCAVillagerInfo>();
+            // Position が無いときは、リージョン座標とリージョン内のチャンク座標から求める
             int[] position = NbtValueReader.GetIntArray(chunk, "Position");
-            PointXZ worldChunkPos = position.Length >= 2 ? new PointXZ(position[0], position[1]) : new PointXZ();
+            PointXZ worldChunkPos = position.Length >= 2
+                ? new PointXZ(position[0], position[1])
+                : new PointXZ((regionPos.X * ChunksPerRegion) + chunkPos.X, (regionPos.Z * ChunksPerRegion) + chunkPos.Z);
             NbtList? entities = NbtValueReader.GetList(chunk, "Entities");
             if (entities == null)
             {

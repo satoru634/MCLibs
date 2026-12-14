@@ -385,6 +385,50 @@ namespace MCLibsTests.MCToolsCommonLib.Common
             Assert.Equal(1, itemCount);
         }
 
+        [Fact]
+        public void GetItemInfo_LowercaseCount_ReturnsCount()
+        {
+            // 1.20.5 以降のアイテムは count（小文字・int）
+            var item = new NbtCompound("item")
+            {
+                new NbtString("id", "minecraft:bread"),
+                new NbtInt("count", 12),
+            };
+
+            var (itemName, itemCount) = CommonLib.GetItemInfo(item);
+
+            Assert.Equal("minecraft:bread", itemName);
+            Assert.Equal(12, itemCount);
+        }
+
+        [Fact]
+        public void GetItemInfo_NoCount_ReturnsOne()
+        {
+            // 1.20.5 以降は 1 個のとき count を省略することがある
+            var item = new NbtCompound("item") { new NbtString("id", "minecraft:apple") };
+
+            var (itemName, itemCount) = CommonLib.GetItemInfo(item);
+
+            Assert.Equal("minecraft:apple", itemName);
+            Assert.Equal(1, itemCount);
+        }
+
+        [Fact]
+        public void GetItemInfo_TagNotCompound_IgnoresTag()
+        {
+            var item = new NbtCompound("item")
+            {
+                new NbtString("id", "minecraft:stone"),
+                new NbtByte("Count", 2),
+                new NbtString("tag", "broken"),
+            };
+
+            var (itemName, itemCount) = CommonLib.GetItemInfo(item);
+
+            Assert.Equal("minecraft:stone", itemName);
+            Assert.Equal(2, itemCount);
+        }
+
         // ── CompareVersion ────────────────────────────────────────────────────
 
         [Theory]

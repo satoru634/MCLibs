@@ -440,6 +440,84 @@ namespace MCLibsTests.MCALib.Data
             Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
         }
 
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(1e300)]
+        public void Constructor_PositionNotFiniteOrOutOfRange_ThrowsInvalidDataException(double x)
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["Pos"] = new NbtList("Pos", NbtTagType.Double) { new NbtDouble(x), new NbtDouble(0), new NbtDouble(0) };
+
+            Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
+        }
+
+        [Fact]
+        public void Constructor_NoUUID_ThrowsInvalidDataException()
+        {
+            // UUID は村人を見分ける必須の情報なので、無ければ空文字の UUID で登録せず、無効なデータとする
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("UUID");
+
+            Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
+        }
+
+        [Fact]
+        public void Constructor_UUIDNotFourInts_ThrowsInvalidDataException()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["UUID"] = new NbtIntArray("UUID", [1, 2, 3]);
+
+            Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
+        }
+
+        [Fact]
+        public void Constructor_UUIDWrongType_ThrowsInvalidDataException()
+        {
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["UUID"] = new NbtString("UUID", TestMCA.ToUUIDString(VillagerUUID));
+
+            Assert.Throws<System.IO.InvalidDataException>(() => Create(entity));
+        }
+
+        [Fact]
+        public void Constructor_NonFiniteGenesAndInfection_UseDefaultsAndCanBeSerialized()
+        {
+            // NaN・無限大は既定値にする（そのままだと中間キャッシュの JSON に書けない）
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["GeneSkin"] = new NbtFloat("GeneSkin", float.NaN);
+            entity["GeneFace"] = new NbtFloat("GeneFace", float.PositiveInfinity);
+            entity["GeneMelanin"] = new NbtDouble("GeneMelanin", 1e300);
+            entity["InfectionProgress"] = new NbtFloat("InfectionProgress", float.NegativeInfinity);
+
+            var info = Create(entity);
+
+            Assert.Equal(VillagerAppearance.DefaultGeneValue, info.Appearance.GetGene(VillagerAppearance.GeneSkin));
+            Assert.Equal(VillagerAppearance.DefaultGeneValue, info.Appearance.GetGene(VillagerAppearance.GeneFace));
+            Assert.Equal(VillagerAppearance.DefaultGeneValue, info.Appearance.GetGene(VillagerAppearance.GeneMelanin));
+            Assert.Equal(0.0F, info.InfectionProgress);
+            string json = System.Text.Json.JsonSerializer.Serialize(info);
+            Assert.NotNull(System.Text.Json.JsonSerializer.Deserialize<MCAVillagerInfo>(json));
+        }
+
+        [Fact]
+        public void Constructor_InventoryWithLowercaseCount_ReadsItems()
+        {
+            // 1.20.5 以降のアイテムは count（小文字・int）で、1 個のときは省略されることがある
+            var entity = TestMCA.CreateV1VillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["Inventory"] = new NbtList("Inventory", NbtTagType.Compound)
+            {
+                new NbtCompound { new NbtString("id", "minecraft:bread"), new NbtInt("count", 3) },
+                new NbtCompound { new NbtString("id", "minecraft:apple") },
+            };
+
+            var info = Create(entity);
+
+            Assert.Equal(2, info.ItemInfo.Count);
+            Assert.Equal(("minecraft:bread", 3), (info.ItemInfo[0].Name, info.ItemInfo[0].Count));
+            Assert.Equal(("minecraft:apple", 1), (info.ItemInfo[1].Name, info.ItemInfo[1].Count));
+        }
+
         // ── HasTrait / GetNickname ───────────────────────────────────────────
 
         [Fact]

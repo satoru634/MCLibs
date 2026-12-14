@@ -197,6 +197,29 @@ namespace MCLibsTests.MCToolsCommonLib.Common
             Assert.Equal(0.5F, NbtValueReader.GetFloat(compound, "string", 0.5F));
         }
 
+        [Theory]
+        [InlineData(float.NaN)]
+        [InlineData(float.PositiveInfinity)]
+        [InlineData(float.NegativeInfinity)]
+        public void GetFloat_NonFiniteFloat_ReturnsDefault(float value)
+        {
+            var compound = new NbtCompound("root") { new NbtFloat("value", value) };
+
+            Assert.Equal(0.5F, NbtValueReader.GetFloat(compound, "value", 0.5F));
+        }
+
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(1e300)]     // float に変換すると無限大になる
+        [InlineData(-1e300)]
+        public void GetFloat_NonFiniteOrOverflowDouble_ReturnsDefault(double value)
+        {
+            var compound = new NbtCompound("root") { new NbtDouble("value", value) };
+
+            Assert.Equal(0.5F, NbtValueReader.GetFloat(compound, "value", 0.5F));
+        }
+
         // ── GetDouble ────────────────────────────────────────────────────────
 
         [Fact]
@@ -212,6 +235,25 @@ namespace MCLibsTests.MCToolsCommonLib.Common
         public void GetDouble_Missing_ReturnsDefault()
         {
             Assert.Equal(0.25, NbtValueReader.GetDouble(CreateCompound(), "missing", 0.25));
+        }
+
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(double.NegativeInfinity)]
+        public void GetDouble_NonFinite_ReturnsDefault(double value)
+        {
+            var compound = new NbtCompound("root") { new NbtDouble("value", value) };
+
+            Assert.Equal(0.25, NbtValueReader.GetDouble(compound, "value", 0.25));
+        }
+
+        [Fact]
+        public void GetDouble_NonFiniteFloatTag_ReturnsDefault()
+        {
+            var compound = new NbtCompound("root") { new NbtFloat("value", float.NaN) };
+
+            Assert.Equal(0.25, NbtValueReader.GetDouble(compound, "value", 0.25));
         }
 
         // ── GetBool ──────────────────────────────────────────────────────────
