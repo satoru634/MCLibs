@@ -15,6 +15,7 @@ namespace MCALib.Data
     /// NBT は読み込み時に C 形式（MCA 7.7.x の形式）へ変換し（<see cref="McaEntityNormalizer"/>）、C 形式のキーだけを読む。
     /// MCA のキーが無いときは MCA の既定値を使い、例外にしない。
     /// 中間キャッシュ（JSON）に保存されるため、項目を変えたら <see cref="Utils.VillagerInfoGenerator.CacheSchemaVersion"/> を上げる。
+    /// インベントリは <see cref="Inventory"/>・<see cref="Equipment"/> に入れ、基底クラスの <see cref="EntityInfoBase.ItemInfo"/> は使わない（空のまま）。
     /// </remarks>
     public class MCAVillagerInfo : EntityInfoBase
     {
@@ -116,6 +117,16 @@ namespace MCALib.Data
         public VillagerAppearance Appearance { get; set; }
 
         /// <summary>
+        /// 装備（手に持っているもの・身に着けているもの）
+        /// </summary>
+        public VillagerEquipment Equipment { get; set; }
+
+        /// <summary>
+        /// インベントリのアイテム（入っている順。空のスロットは含まない）
+        /// </summary>
+        public List<ItemStackInfo> Inventory { get; set; }
+
+        /// <summary>
         /// 読み込んだときのデータの形式
         /// </summary>
         public McaDataFormat DataFormat { get; set; }
@@ -159,6 +170,8 @@ namespace MCALib.Data
             PersonalitySourceName = "";
             TraitIds = new List<string>();
             Appearance = new VillagerAppearance();
+            Equipment = new VillagerEquipment();
+            Inventory = new List<ItemStackInfo>();
             DataFormat = McaDataFormat.V1;
             SearchKey = "";
         }
@@ -186,6 +199,8 @@ namespace MCALib.Data
             PersonalitySourceName = info.PersonalitySourceName;
             TraitIds = new List<string>(info.TraitIds);
             Appearance = new VillagerAppearance(info.Appearance);
+            Equipment = new VillagerEquipment(info.Equipment);
+            Inventory = info.Inventory.Select(item => new ItemStackInfo(item)).ToList();
             DataFormat = info.DataFormat;
             SearchKey = info.SearchKey;
             UUID = info.UUID;
@@ -194,7 +209,6 @@ namespace MCALib.Data
             RegionPos = new PointXZ(info.RegionPos);
             ChunkPos = new PointXZ(info.ChunkPos);
             WorldChunkPos = new PointXZ(info.WorldChunkPos);
-            ItemInfo = new List<InventoryItem>(info.ItemInfo);
         }
 
         /// <summary>
@@ -205,8 +219,9 @@ namespace MCALib.Data
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="chunkPos">チャンク座標</param>
         /// <param name="worldChunkPos">ワールドチャンク座標</param>
+        /// <param name="itemReader">アイテムの読み取り（ワールドの Minecraft のバージョンに合うもの。省略時は 1.20.4 までの形式）</param>
         /// <exception cref="InvalidDataException">エンティティが compound でないとき、座標（Pos）または UUID が読めないとき</exception>
-        public MCAVillagerInfo(in NbtTag entity, string playerUUID, PointXZ regionPos, PointXZ chunkPos, PointXZ worldChunkPos) : this()
+        public MCAVillagerInfo(in NbtTag entity, string playerUUID, PointXZ regionPos, PointXZ chunkPos, PointXZ worldChunkPos, IItemStackReader? itemReader = null) : this()
         {
             if (entity is not NbtCompound compound)
             {
@@ -230,8 +245,10 @@ namespace MCALib.Data
             // 村人情報を初期化
             InitVillagerData(data, playerUUID);
 
-            // 村人のインベントリーを取得
-            GetInventory(NbtValueReader.GetList(data, "Inventory"));
+            // 村人の装備とインベントリーを取得
+            IItemStackReader reader = itemReader ?? TagItemStackReader.Instance;
+            Equipment = new VillagerEquipment(data, reader);
+            Inventory = ReadInventory(NbtValueReader.GetList(data, "Inventory"), reader);
 
             // 検索キーを生成
             GenerateSearchKey();
@@ -422,29 +439,29 @@ namespace MCALib.Data
         }
 
         /// <summary>
-        /// 村人のインベントリーを取得する。
+        /// 村人のインベントリーを読む。空のスロット（{}）は読み飛ばす。
         /// </summary>
         /// <param name="inventory">インベントリー(NBTフォーマット。無いときは null)</param>
-        private void GetInventory(NbtList? inventory)
+        /// <param name="itemReader">アイテムの読み取り</param>
+        /// <returns>インベントリーのアイテム</returns>
+        private static List<ItemStackInfo> ReadInventory(NbtList? inventory, IItemStackReader itemReader)
         {
+            List<ItemStackInfo> items = new List<ItemStackInfo>();
             if (inventory == null)
             {
-                return;
+                return items;
             }
 
             foreach (NbtTag tag in inventory)
             {
-                // 空のスロット（{}）は読み飛ばす
-                if ((tag is not NbtCompound item) || !item.Contains("id"))
+                ItemStackInfo? item = itemReader.Read(tag);
+                if (item != null)
                 {
-                    continue;
+                    items.Add(item);
                 }
-
-                (string itemName, int itemCount) = CommonLib.GetItemInfo(item);
-                ItemInfo.Add(new InventoryItem(itemName, itemCount));
             }
 
-            return;
+            return items;
         }
 
         /// <summary>

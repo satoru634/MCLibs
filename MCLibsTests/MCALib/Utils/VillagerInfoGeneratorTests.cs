@@ -56,11 +56,14 @@ namespace MCLibsTests.MCALib.Utils
         private void CreateWorld()
         {
             TestMCA.CreateModJar(GameDirectory);
-            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID, "1.20.1");
             TestMCA.CreateVillagesDat(SavePath,
                 ("Alpha", [TestMCA.ToUUIDString(ResidentUUID)], (0, 60, 0), (10, 70, 10)));
 
+            // 住民（衛兵）は剣を持ち、インベントリにパンを入れている
             var resident = TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:guard", (Player, 20));
+            resident["HandItems"] = new fNbt.NbtList("HandItems", fNbt.NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:iron_sword"), new fNbt.NbtCompound() };
+            resident["Inventory"] = new fNbt.NbtList("Inventory", fNbt.NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:bread", 3) };
             var wanderer = TestMCA.CreateVillagerNbt(WandererUUID, (8, 64, 8), "minecraft:farmer");
             var outsider = TestMCA.CreateVillagerNbt(OutsiderUUID, (500, 64, 500), "minecraft:farmer");
             TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
@@ -344,6 +347,48 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal(TestMCA.PersonalityId, resident.PersonalityId);
             Assert.Equal(TestMCA.LegacyPersonalityName, resident.PersonalitySourceName);
             Assert.Equal(TestMCA.HairTexture, resident.Appearance.Hair);
+            Assert.Equal("minecraft:iron_sword", resident.Equipment.MainHand?.Id);
+            Assert.Equal(("minecraft:bread", 3), (Assert.Single(resident.Inventory).Id, resident.Inventory[0].Count));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ReadsEquipmentAndInventory()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            var resident = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(ResidentUUID));
+            Assert.Equal("minecraft:iron_sword", resident.Equipment.MainHand?.Id);
+            Assert.Equal("minecraft:bread", Assert.Single(resident.Inventory).Id);
+            Assert.Empty(resident.ItemInfo);
+        }
+
+        [Fact]
+        public void Constructor_ReadsMinecraftVersion()
+        {
+            CreateWorld();
+
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            Assert.Equal("1.20.1", generator.MinecraftVersion);
+        }
+
+        [Fact]
+        public void Constructor_NoVersionInLevelDat_MinecraftVersionIsEmpty()
+        {
+            CreateWorld();
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            Assert.Equal("", generator.MinecraftVersion);
+        }
+
+        [Fact]
+        public void Constructor_Default_MinecraftVersionIsEmpty()
+        {
+            using var generator = new VillagerInfoGenerator();
+
+            Assert.Equal("", generator.MinecraftVersion);
         }
 
         /// <summary>

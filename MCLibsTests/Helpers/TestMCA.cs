@@ -59,20 +59,24 @@ namespace MCLibsTests.Helpers
         }
 
         /// <summary>
-        /// &lt;savePath&gt;/level.dat（プレイヤーの UUID のみ）を作成する。
+        /// &lt;savePath&gt;/level.dat（プレイヤーの UUID と、指定したときは Minecraft のバージョン）を作成する。
         /// </summary>
         /// <param name="savePath">ワールドのセーブデータのパス</param>
         /// <param name="playerUUID">プレイヤーの UUID（int 4つ）</param>
-        public static void CreateLevelDat(string savePath, int[] playerUUID)
+        /// <param name="minecraftVersion">Minecraft のバージョン（<c>Data.Version.Name</c>。null なら書かない）</param>
+        public static void CreateLevelDat(string savePath, int[] playerUUID, string? minecraftVersion = null)
         {
             Directory.CreateDirectory(savePath);
-            var root = new NbtCompound("")
+            var data = new NbtCompound("Data")
             {
-                new NbtCompound("Data")
-                {
-                    new NbtCompound("Player") { new NbtIntArray("UUID", playerUUID) }
-                }
+                new NbtCompound("Player") { new NbtIntArray("UUID", playerUUID) }
             };
+            if (minecraftVersion != null)
+            {
+                data.Add(new NbtCompound("Version") { new NbtString("Name", minecraftVersion) });
+            }
+
+            var root = new NbtCompound("") { data };
             new NbtFile(root).SaveToFile(Path.Combine(savePath, "level.dat"), NbtCompression.GZip);
         }
 
@@ -273,7 +277,32 @@ namespace MCLibsTests.Helpers
                 new NbtInt("Xp", 0),
                 new NbtCompound("VillagerData") { new NbtString("profession", profession) },
                 new NbtList("Inventory", NbtTagType.Compound),
+                new NbtList("HandItems", NbtTagType.Compound) { new NbtCompound(), new NbtCompound() },
+                new NbtList("ArmorItems", NbtTagType.Compound) { new NbtCompound(), new NbtCompound(), new NbtCompound(), new NbtCompound() },
             };
+        }
+
+        /// <summary>
+        /// 1.20.1 の形式のアイテムの NBT（<c>id</c>・<c>Count</c>（byte）・<c>tag</c>）を作成する。
+        /// </summary>
+        /// <param name="id">アイテムの ID</param>
+        /// <param name="count">個数</param>
+        /// <param name="tag">追加データ（null なら付けない）</param>
+        /// <returns>アイテムの NBT</returns>
+        public static NbtCompound CreateItemNbt(string id, int count = 1, NbtCompound? tag = null)
+        {
+            var item = new NbtCompound
+            {
+                new NbtString("id", id),
+                new NbtByte("Count", (byte)count),
+            };
+            if (tag != null)
+            {
+                tag.Name = "tag";
+                item.Add(tag);
+            }
+
+            return item;
         }
 
         /// <summary>

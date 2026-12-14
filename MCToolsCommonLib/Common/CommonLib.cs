@@ -249,6 +249,19 @@ namespace MCToolsCommonLib.Common
         }
 
         /// <summary>
+        /// 指定された level.dat からワールドの Minecraft のバージョンの名前を取得する。
+        /// </summary>
+        /// <param name="levelPath">level.dat のパス</param>
+        /// <returns>バージョンの名前（<c>Data.Version.Name</c>。例: <c>1.20.1</c>）。記録が無いときは空文字</returns>
+        static public string GetMinecraftVersion(string levelPath)
+        {
+            NbtFile nbt = new NbtFile();
+            nbt.LoadFromFile(levelPath);
+            NbtCompound? version = NbtValueReader.GetCompound(NbtValueReader.GetCompound(nbt.RootTag, "Data"), "Version");
+            return NbtValueReader.GetString(version, "Name");
+        }
+
+        /// <summary>
         /// 0 ～ 最大値の範囲でクランプする。
         /// </summary>
         /// <param name="val">値</param>
