@@ -456,6 +456,72 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal(TestMCA.ToUUIDString(ResidentUUID), Assert.Single(generator.VillagerList).UUID);
         }
 
+        [Fact]
+        public async Task StartGenerateInfoAll_VillagerWithoutUUID_SkipsAndCountsIt()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath, ("Alpha", [], (0, 60, 0), (10, 70, 10)));
+            var resident = TestMCA.CreateV1VillagerNbt(ResidentUUID, (5, 64, 5));
+            var noUuid1 = TestMCA.CreateV1VillagerNbt(WandererUUID, (6, 64, 6));
+            noUuid1.Remove("UUID");
+            var noUuid2 = TestMCA.CreateV1VillagerNbt(OutsiderUUID, (7, 64, 7));
+            noUuid2.Remove("UUID");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, resident, noUuid1, noUuid2)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(2, generator.SkippedVillagerCount);
+            Assert.Equal(TestMCA.ToUUIDString(ResidentUUID), Assert.Single(generator.VillagerList).UUID);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_NonFiniteValues_SavesCacheAndReadsVillager()
+        {
+            // NaN・無限大の遺伝子や感染進行度があっても、中間キャッシュの保存で読み込み全体が止まらない
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath, ("Alpha", [], (0, 60, 0), (10, 70, 10)));
+            var villager = TestMCA.CreateV1VillagerNbt(ResidentUUID, (5, 64, 5));
+            villager["GeneSkin"] = new fNbt.NbtFloat("GeneSkin", float.NaN);
+            villager["InfectionProgress"] = new fNbt.NbtFloat("InfectionProgress", float.PositiveInfinity);
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, villager)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(0, generator.SkippedVillagerCount);
+            var info = Assert.Single(generator.VillagerList);
+            Assert.Equal(VillagerAppearance.DefaultGeneValue, info.Appearance.GetGene(VillagerAppearance.GeneSkin));
+            Assert.Equal(0.0F, info.InfectionProgress);
+            var entitiesList = CommonLib.ReadJson<Dictionary<string, string>>(Path.Combine(OutputBasePath, WorldName, "entities_list.json"));
+            Assert.True(entitiesList.ContainsKey("r.0.0.mca"));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ChunkWithoutPosition_ComputesWorldChunkPos()
+        {
+            // Position が無いチャンクは、リージョン座標 (1, 2) とリージョン内のチャンク座標 (3, 4) から (35, 68) を求める
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath, ("Alpha", [], (0, 60, 0), (10, 70, 10)));
+            var villager = TestMCA.CreateV1VillagerNbt(ResidentUUID, ((35 * 16) + 1, 64, (68 * 16) + 1));
+            var chunk = TestMCA.CreateEntityChunk(0, 0, villager);
+            chunk.Remove("Position");
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.1.2.mca"), (3, 4, 2, chunk));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var info = Assert.Single(generator.VillagerList);
+            Assert.Equal((1, 2), (info.RegionPos.X, info.RegionPos.Z));
+            Assert.Equal((3, 4), (info.ChunkPos.X, info.ChunkPos.Z));
+            Assert.Equal((35, 68), (info.WorldChunkPos.X, info.WorldChunkPos.Z));
+        }
+
         // ── FindVillage / FindVillageForTargetRange ───────────────────────────
 
         [Fact]

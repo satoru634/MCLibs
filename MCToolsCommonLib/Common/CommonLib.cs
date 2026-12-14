@@ -395,13 +395,18 @@ namespace MCToolsCommonLib.Common
         /// <summary>
         /// アイテム情報を取得する。
         /// </summary>
+        /// <remarks>
+        /// アイテム数は、1.20.4 までの <c>Count</c>（byte）と 1.20.5 以降の <c>count</c>（int）の両方を読む。
+        /// どちらも無いときは 1（1.20.5 以降で count を省略したときの値）とする。
+        /// </remarks>
         /// <param name="item">NBTタグ</param>
         /// <returns>アイテム情報(アイテム名, アイテム数)</returns>
         static public (string itemName, int itemCount) GetItemInfo(NbtTag item)
         {
-            string id = item["id"].StringValue;
-            int count = item["Count"].IntValue;
-            string tag = item["tag"] != null ? GenerateDataTagCompound((NbtCompound)item["tag"]) : "";
+            string id = NbtValueReader.GetString(item, "id");
+            int count = NbtValueReader.GetInt(item, "Count", NbtValueReader.GetInt(item, "count", 1));
+            NbtCompound? dataTag = NbtValueReader.GetCompound(item, "tag");
+            string tag = dataTag != null ? GenerateDataTagCompound(dataTag) : "";
             return ($"{id}{tag}", count);
         }
 

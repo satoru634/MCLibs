@@ -205,7 +205,7 @@ namespace MCALib.Data
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="chunkPos">チャンク座標</param>
         /// <param name="worldChunkPos">ワールドチャンク座標</param>
-        /// <exception cref="InvalidDataException">エンティティが compound でないとき、座標（Pos）が読めないとき</exception>
+        /// <exception cref="InvalidDataException">エンティティが compound でないとき、座標（Pos）または UUID が読めないとき</exception>
         public MCAVillagerInfo(in NbtTag entity, string playerUUID, PointXZ regionPos, PointXZ chunkPos, PointXZ worldChunkPos) : this()
         {
             if (entity is not NbtCompound compound)
@@ -309,7 +309,7 @@ namespace MCALib.Data
         /// </summary>
         /// <param name="data">村人の NBT</param>
         /// <returns>座標（四捨五入した整数）</returns>
-        /// <exception cref="InvalidDataException">Pos が無い・要素が 3 つでないとき</exception>
+        /// <exception cref="InvalidDataException">Pos が無い・要素が 3 つでない・座標が有限の整数の範囲に無いとき</exception>
         private static Point3D ReadPosition(NbtCompound data)
         {
             NbtList? pos = NbtValueReader.GetList(data, "Pos");
@@ -321,7 +321,22 @@ namespace MCALib.Data
             NbtValueReader.TryGetNumber(pos[0], out double x);
             NbtValueReader.TryGetNumber(pos[1], out double y);
             NbtValueReader.TryGetNumber(pos[2], out double z);
+            if (!IsValidCoordinate(x) || !IsValidCoordinate(y) || !IsValidCoordinate(z))
+            {
+                throw new InvalidDataException("村人の座標（Pos）が範囲外です。");
+            }
+
             return new Point3D((int)Math.Round(x), (int)Math.Round(y), (int)Math.Round(z));
+        }
+
+        /// <summary>
+        /// 座標の値を整数に丸められるかどうかを返す（NaN・無限大・int の範囲外は不可）。
+        /// </summary>
+        /// <param name="value">座標の値</param>
+        /// <returns>丸められるなら true</returns>
+        private static bool IsValidCoordinate(double value)
+        {
+            return double.IsFinite(value) && (Math.Round(value) >= int.MinValue) && (Math.Round(value) <= int.MaxValue);
         }
 
         /// <summary>
@@ -329,12 +344,20 @@ namespace MCALib.Data
         /// </summary>
         /// <param name="data">C 形式の村人の NBT</param>
         /// <param name="playerUUID">プレイヤーのUUID</param>
+        /// <exception cref="InvalidDataException">UUID が 4 要素の整数配列でないとき</exception>
         private void InitVillagerData(NbtCompound data, string playerUUID)
         {
+            // UUID は村人を見分ける必須の情報（スキン画像のファイル名にも使う）なので、読めなければ無効なデータとする
+            int[] uuid = NbtValueReader.GetIntArray(data, "UUID");
+            if (uuid.Length != 4)
+            {
+                throw new InvalidDataException("村人の UUID を読めません。");
+            }
+
             // 村人の基本情報を取得
+            UUID = CommonLib.ConvertUUID(uuid);
             Name = NbtValueReader.GetString(data, "villagerName");
             Gender = NbtValueReader.GetInt(data, "Gender") == 1 ? "male" : "female";
-            UUID = CommonLib.ConvertUUID(NbtValueReader.GetIntArray(data, "UUID"));
 
             // プレイヤーとの記憶(好感度)がある場合だけ登録する
             NbtCompound? memory = NbtValueReader.GetCompound(NbtValueReader.GetCompound(data, "Memories"), playerUUID);
