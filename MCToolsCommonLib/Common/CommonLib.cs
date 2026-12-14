@@ -275,6 +275,10 @@ namespace MCToolsCommonLib.Common
         /// <summary>
         /// データタグを生成する(List)。
         /// </summary>
+        /// <remarks>
+        /// 要素は Compound に限らない（<c>display.Lore</c> などの文字列のリストもある）。
+        /// 要素の文字列化は <see cref="GenerateDataTagCompound"/> の値と同じで、対応しない型の要素は空文字になる。
+        /// </remarks>
         /// <param name="tagList">リスト(NBT)</param>
         /// <returns>データタグ</returns>
         static public string GenerateDataTagList(NbtList tagList)
@@ -282,7 +286,7 @@ namespace MCToolsCommonLib.Common
             List<string> tagStrList = new List<string>();
             foreach (NbtTag tag in tagList)
             {
-                tagStrList.Add(GenerateDataTagCompound((NbtCompound)tag));
+                tagStrList.Add(GenerateDataTagValue(tag));
             }
 
             return $"[{string.Join(",", tagStrList)}]";
@@ -379,30 +383,27 @@ namespace MCToolsCommonLib.Common
             List<string> tagStrList = new List<string>();
             foreach (NbtTag tag in tagCompound)
             {
-                string tagStr = $"{tag.Name}:";
-                switch (tag.TagType)
-                {
-                    case NbtTagType.Compound:
-                        tagStr += GenerateDataTagCompound((NbtCompound)tag);
-                        break;
-
-                    case NbtTagType.List:
-                        tagStr += GenerateDataTagList((NbtList)tag);
-                        break;
-
-                    case NbtTagType.Int:
-                        tagStr += tag.IntValue.ToString();
-                        break;
-
-                    case NbtTagType.String:
-                        tagStr += tag.StringValue;
-                        break;
-                }
-
-                tagStrList.Add(tagStr);
+                tagStrList.Add($"{tag.Name}:{GenerateDataTagValue(tag)}");
             }
 
             return $"{{{string.Join(",", tagStrList)}}}";
+        }
+
+        /// <summary>
+        /// データタグの値の部分を生成する。
+        /// </summary>
+        /// <param name="tag">タグ(NBT)</param>
+        /// <returns>値の文字列。Compound・List・Int・String 以外は空文字</returns>
+        static private string GenerateDataTagValue(NbtTag tag)
+        {
+            return tag.TagType switch
+            {
+                NbtTagType.Compound => GenerateDataTagCompound((NbtCompound)tag),
+                NbtTagType.List => GenerateDataTagList((NbtList)tag),
+                NbtTagType.Int => tag.IntValue.ToString(),
+                NbtTagType.String => tag.StringValue,
+                _ => "",
+            };
         }
 
         /// <summary>

@@ -365,6 +365,21 @@ namespace MCLibsTests.MCToolsCommonLib.Common
         }
 
         [Fact]
+        public void GenerateDataTagList_NonCompoundElements_ReturnsValues()
+        {
+            // 文字列・数値・リストの要素も扱える。対応しない型の要素は空文字
+            var list = new NbtList("list", NbtTagType.String) { new NbtString("a"), new NbtString("b") };
+            var ints = new NbtList("ints", NbtTagType.Int) { new NbtInt(1), new NbtInt(2) };
+            var nested = new NbtList("nested", NbtTagType.List) { new NbtList(NbtTagType.String) { new NbtString("x") } };
+            var bytes = new NbtList("bytes", NbtTagType.Byte) { new NbtByte(1), new NbtByte(2) };
+
+            Assert.Equal("[a,b]", CommonLib.GenerateDataTagList(list));
+            Assert.Equal("[1,2]", CommonLib.GenerateDataTagList(ints));
+            Assert.Equal("[[x]]", CommonLib.GenerateDataTagList(nested));
+            Assert.Equal("[,]", CommonLib.GenerateDataTagList(bytes));
+        }
+
+        [Fact]
         public void GenerateDataTagList_Empty_ReturnsEmptyBrackets()
         {
             Assert.Equal("[]", CommonLib.GenerateDataTagList(new NbtList("list", NbtTagType.Compound)));
