@@ -368,6 +368,8 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(0, info.ProfessionLevel);
             Assert.False(info.Traded);
             Assert.Empty(info.ItemInfo);
+            Assert.Empty(info.Inventory);
+            Assert.False(info.Equipment.HasAny());
             Assert.Equal(VillagerAppearance.UndyedHairColor, info.Appearance.HairColor);
             Assert.Equal(VillagerAppearance.DefaultSkinColor, info.Appearance.SkinColor);
             Assert.Equal(VillagerAppearance.DefaultEyeColor, info.Appearance.EyeColor);
@@ -419,9 +421,83 @@ namespace MCLibsTests.MCALib.Data
 
             var info = Create(entity);
 
-            var item = Assert.Single(info.ItemInfo);
-            Assert.Equal("minecraft:bread", item.Name);
+            var item = Assert.Single(info.Inventory);
+            Assert.Equal("minecraft:bread", item.Id);
             Assert.Equal(3, item.Count);
+        }
+
+        [Fact]
+        public void Constructor_Inventory_ReadsItemStackInfoAndLeavesItemInfoEmpty()
+        {
+            // インベントリは Inventory に入れ、基底クラスの ItemInfo は使わない
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            var tag = new NbtCompound
+            {
+                new NbtInt("Damage", 7),
+                new NbtList("Enchantments", NbtTagType.Compound) { new NbtCompound { new NbtString("id", "minecraft:sharpness"), new NbtShort("lvl", 2) } },
+            };
+            entity["Inventory"] = new NbtList("Inventory", NbtTagType.Compound)
+            {
+                TestMCA.CreateItemNbt("minecraft:iron_sword", 1, tag),
+                TestMCA.CreateItemNbt("minecraft:bread", 5),
+            };
+
+            var info = Create(entity);
+
+            Assert.Empty(info.ItemInfo);
+            Assert.Equal(new[] { "minecraft:iron_sword", "minecraft:bread" }, info.Inventory.Select(i => i.Id));
+            Assert.Equal(7, info.Inventory[0].Damage);
+            Assert.Equal("minecraft:sharpness", Assert.Single(info.Inventory[0].Enchantments).Id);
+            Assert.Equal(5, info.Inventory[1].Count);
+        }
+
+        [Theory]
+        [InlineData("Legacy")]
+        [InlineData("Transitional")]
+        [InlineData("V1")]
+        public void Constructor_EachFormat_ReadsEquipment(string format)
+        {
+            // HandItems・ArmorItems はバニラのキーなので、どの形式でも同じように読む
+            var entity = CreateEntity(format);
+            entity["HandItems"] = new NbtList("HandItems", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:iron_sword"), new NbtCompound() };
+            entity["ArmorItems"] = new NbtList("ArmorItems", NbtTagType.Compound)
+            {
+                new NbtCompound(), new NbtCompound(), TestMCA.CreateItemNbt("minecraft:iron_chestplate"), TestMCA.CreateItemNbt("minecraft:iron_helmet"),
+            };
+
+            var info = Create(entity);
+
+            Assert.Equal("minecraft:iron_sword", info.Equipment.MainHand?.Id);
+            Assert.Null(info.Equipment.OffHand);
+            Assert.Equal("minecraft:iron_chestplate", info.Equipment.Chest?.Id);
+            Assert.Equal("minecraft:iron_helmet", info.Equipment.Head?.Id);
+            Assert.Null(info.Equipment.Feet);
+        }
+
+        [Fact]
+        public void Constructor_ItemReader_IsUsedForEquipmentAndInventory()
+        {
+            // 渡したアイテムの読み取りで、装備とインベントリを読む
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity["HandItems"] = new NbtList("HandItems", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:iron_sword"), new NbtCompound() };
+            entity["Inventory"] = new NbtList("Inventory", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:bread", 2) };
+            var reader = new FixedItemReader();
+
+            var info = new MCAVillagerInfo(entity, Player, new PointXZ(0, 0), new PointXZ(1, 2), new PointXZ(1, 2), reader);
+
+            Assert.Equal("fixed", info.Equipment.MainHand?.Id);
+            Assert.Equal("fixed", Assert.Single(info.Inventory).Id);
+        }
+
+        /// <summary>
+        /// compound なら必ず ID "fixed" のアイテムを返す（空のスロット {} は null）アイテムの読み取り
+        /// </summary>
+        private sealed class FixedItemReader : global::MCToolsCommonLib.Common.IItemStackReader
+        {
+            public ItemStackInfo? Read(NbtTag? item)
+            {
+                return (item is NbtCompound compound) && (compound.Count > 0) ? new ItemStackInfo("fixed", 1) : null;
+            }
         }
 
         [Fact]
@@ -561,9 +637,9 @@ namespace MCLibsTests.MCALib.Data
 
             var info = Create(entity);
 
-            Assert.Equal(2, info.ItemInfo.Count);
-            Assert.Equal(("minecraft:bread", 3), (info.ItemInfo[0].Name, info.ItemInfo[0].Count));
-            Assert.Equal(("minecraft:apple", 1), (info.ItemInfo[1].Name, info.ItemInfo[1].Count));
+            Assert.Equal(2, info.Inventory.Count);
+            Assert.Equal(("minecraft:bread", 3), (info.Inventory[0].Id, info.Inventory[0].Count));
+            Assert.Equal(("minecraft:apple", 1), (info.Inventory[1].Id, info.Inventory[1].Count));
         }
 
         // ── HasTrait / GetNickname ───────────────────────────────────────────
@@ -593,6 +669,8 @@ namespace MCLibsTests.MCALib.Data
             ((NbtCompound)entity["nicknames"]).Add(new NbtString(Player, "Tarochan"));
             entity["HairBase"] = new NbtString("HairBase", "mca:skins/layered_hair/base/1.png");
             entity["HomeVillage"] = new NbtInt("HomeVillage", 5);
+            entity["HandItems"] = new NbtList("HandItems", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:iron_sword"), new NbtCompound() };
+            entity["Inventory"] = new NbtList("Inventory", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:bread", 4) };
             var info = Create(entity);
 
             string json = System.Text.Json.JsonSerializer.Serialize(info);
@@ -606,6 +684,9 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal("Tarochan", loaded.GetNickname(Player));
             Assert.Equal("mca:skins/layered_hair/base/1.png", loaded.Appearance.HairLayers.Base);
             Assert.Equal(info.Appearance.Genes, loaded.Appearance.Genes);
+            Assert.Equal("minecraft:iron_sword", loaded.Equipment.MainHand?.Id);
+            Assert.Null(loaded.Equipment.OffHand);
+            Assert.Equal(("minecraft:bread", 4), (Assert.Single(loaded.Inventory).Id, loaded.Inventory[0].Count));
         }
 
         [Fact]
@@ -641,7 +722,10 @@ namespace MCLibsTests.MCALib.Data
         [Fact]
         public void Constructor_Copy_CopiesValues()
         {
-            var original = Create(TestMCA.CreateVillagerNbt(VillagerUUID, (1, 2, 3), "mca:guard", (Player, 20)));
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (1, 2, 3), "mca:guard", (Player, 20));
+            entity["HandItems"] = new NbtList("HandItems", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:iron_sword"), new NbtCompound() };
+            entity["Inventory"] = new NbtList("Inventory", NbtTagType.Compound) { TestMCA.CreateItemNbt("minecraft:bread", 4) };
+            var original = Create(entity);
 
             var copy = new MCAVillagerInfo(original);
 
@@ -657,6 +741,12 @@ namespace MCLibsTests.MCALib.Data
             Assert.NotSame(original.Appearance.Genes, copy.Appearance.Genes);
             Assert.NotSame(original.Appearance.HairLayers, copy.Appearance.HairLayers);
             Assert.Equal(original.Appearance.Hair, copy.Appearance.Hair);
+            Assert.NotSame(original.Equipment, copy.Equipment);
+            Assert.NotSame(original.Equipment.MainHand, copy.Equipment.MainHand);
+            Assert.Equal("minecraft:iron_sword", copy.Equipment.MainHand?.Id);
+            Assert.NotSame(original.Inventory, copy.Inventory);
+            Assert.NotSame(original.Inventory[0], copy.Inventory[0]);
+            Assert.Equal("minecraft:bread", copy.Inventory[0].Id);
         }
 
         // ── GetHearts ─────────────────────────────────────────────────────────

@@ -35,8 +35,9 @@ namespace MCALib.Utils
         /// cache_info.json の値と違う（ファイルが無い場合も）ときは、中間キャッシュを消して全体を読み直す。
         /// 1: 職業を表示名ではなく職業 ID（<see cref="MCAVillagerInfo.ProfessionId"/>）で保存するようにした。
         /// 2: C 形式（MCA 7.7.x）のキーで読むようにし、項目を追加した（見た目を <see cref="MCAVillagerInfo.Appearance"/> にまとめた）。
+        /// 3: 装備（<see cref="MCAVillagerInfo.Equipment"/>）とインベントリ（<see cref="MCAVillagerInfo.Inventory"/>）を <see cref="ItemStackInfo"/> で保存するようにした。
         /// </remarks>
-        public const int CacheSchemaVersion = 2;
+        public const int CacheSchemaVersion = 3;
 
         /// <summary>
         /// 1 つのリージョンの 1 辺のチャンク数。
@@ -67,6 +68,14 @@ namespace MCALib.Utils
         public int SkippedVillagerCount { get; private set; }
 
         /// <summary>
+        /// ワールドの Minecraft のバージョン（level.dat の <c>Data.Version.Name</c>。記録が無いときは空文字）
+        /// </summary>
+        /// <remarks>
+        /// アイテムの読み取り（<see cref="ItemStackReaders.ForMinecraftVersion"/>）を選ぶのに使う。
+        /// </remarks>
+        public string MinecraftVersion { get; private set; }
+
+        /// <summary>
         /// ゲームディレクトリのパス
         /// </summary>
         private string _gameDirectory;
@@ -90,6 +99,11 @@ namespace MCALib.Utils
         /// セーブデータのパス
         /// </summary>
         private string _savePath = "";
+
+        /// <summary>
+        /// アイテムの読み取り（ワールドの Minecraft のバージョンに合うもの）
+        /// </summary>
+        private IItemStackReader _itemReader;
 
         /// <summary>
         /// リージョン結果のベースパス
@@ -133,6 +147,8 @@ namespace MCALib.Utils
             _worldName = "";
             _outputBasePath = "";
             _playerUUID = "";
+            MinecraftVersion = "";
+            _itemReader = ItemStackReaders.ForMinecraftVersion(MinecraftVersion);
             _savePath = "";
             _regionResultBasePath = "";
             _regidentList = new Dictionary<string, string>();
@@ -160,6 +176,8 @@ namespace MCALib.Utils
 
             _regionResultBasePath = Path.Combine(_outputBasePath, "_region");
             _playerUUID = CommonLib.GetPlayerUUID(Path.Combine(_savePath, "level.dat"));
+            MinecraftVersion = CommonLib.GetMinecraftVersion(Path.Combine(_savePath, "level.dat"));
+            _itemReader = ItemStackReaders.ForMinecraftVersion(MinecraftVersion);
 
             _regidentList = new Dictionary<string, string>();
             _entitiesList = new Dictionary<string, string>();
@@ -803,7 +821,7 @@ namespace MCALib.Utils
         {
             try
             {
-                MCAVillagerInfo villager = new MCAVillagerInfo(entity, _playerUUID, regionPos, chunkPos, worldChunkPos);
+                MCAVillagerInfo villager = new MCAVillagerInfo(entity, _playerUUID, regionPos, chunkPos, worldChunkPos, _itemReader);
                 villager.RecordResidenceVillageName(_regidentList);
                 villagers.Add(villager);
             }

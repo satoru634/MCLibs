@@ -18,11 +18,14 @@ MCLibs.sln
 
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
-| `BaseData/` | `Point3D`、`PointXZ`、`PointRange`、`EntityInfoBase`、`InventoryItem` | 座標・範囲判定・エンティティ/インベントリのデータ型 |
+| `BaseData/` | `Point3D`、`PointXZ`、`PointRange`、`EntityInfoBase`、`InventoryItem` | 座標・範囲判定・エンティティ/インベントリのデータ型（`InventoryItem`・`EntityInfoBase.ItemInfo` は MCItemViewer などのために残しているが、MCALib では使わない） |
+| | `ItemStackInfo`、`ItemEnchantment` | アイテム1つ分の情報（ID・個数・`tag` の文字列・付けた名前・エンチャントの一覧・耐久値の減り）。NBT からは `IItemStackReader` で作る |
 | `Common/` | `CommonLib` | 静的ヘルパー。JSON/CSV 読み書き、バージョン比較（`CompareVersion`）、バージョン検出（`GetMinecraftProgramFiles` / `GetMinecraftProgramFilePath`）、ワールド/ディメンション一覧、NBT 文字列化など |
 | | `ImageProcessing` | OpenCV の `Mat<Vec4b>` に対する重ね合わせ・色の乗算・マスク生成 |
 | | `Setting<T>` | JSON 設定ファイルの読み書き |
 | | `NbtValueReader` | NBT の compound から値を読む補助。キーが無いとき・型が違うときは例外にせず既定値を返す。数値は型（byte〜double）を問わず読み、Minecraft と同じ規則で変換する。小数（`GetFloat`・`GetDouble`）の NaN・無限大は既定値にする（JSON に書けないため） |
+| | `IItemStackReader`、`TagItemStackReader`、`ItemStackReaders` | アイテムの NBT を `ItemStackInfo` にする読み取り。形式は Minecraft のバージョンで変わるので、`ItemStackReaders.ForMinecraftVersion` で選ぶ。今は 1.20.4 までの形式（`id`・`Count`・`tag`）の `TagItemStackReader` だけ。空のスロット（`{}`・空気・個数 0 以下）は null |
+| | `JsonTextComponent` | Minecraft の JSON テキスト（アイテムの名前など）を、装飾を除いた文字列にする |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス |
 | | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得 |
@@ -47,7 +50,8 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
 | `Data/` | `CommonDefine` | 定数定義。衛兵として数える職業 ID（`GuardProfessionIds`）、人口に数えない職業 ID（`NonResidentProfessionIds`）、`EntityType`、`AgeState`（Baby=1〜Adult=5）、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
-| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT を C 形式に変換してから（「MCA のデータの形式の変換」の節）、性別・あだ名・好感度・気分・年齢・妊娠と赤ちゃんの性別・ゾンビ化の進行度・職業 ID（`ProfessionId`）とレベル・交易済み・村 ID（`VillageId`）・性格（`PersonalityId`、変換前の名前 `PersonalitySourceName`）・特性（`TraitIds`）・見た目（`Appearance`）・読み込んだときの形式（`DataFormat`）・インベントリを取得する。キーが無いときは MCA の既定値にする。職業の表示名（`Profession`）は職業 ID から表示言語で求める。アルビノ・オッドアイ（`IsAlbino`・`IsHeterochromia`）は特性から求める。`GetHearts` で好感度（記録がなければ 0）、`GetNickname` であだ名、`GetSummary` で表示用の要約を返す |
+| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT を C 形式に変換してから（「MCA のデータの形式の変換」の節）、性別・あだ名・好感度・気分・年齢・妊娠と赤ちゃんの性別・ゾンビ化の進行度・職業 ID（`ProfessionId`）とレベル・交易済み・村 ID（`VillageId`）・性格（`PersonalityId`、変換前の名前 `PersonalitySourceName`）・特性（`TraitIds`）・見た目（`Appearance`）・読み込んだときの形式（`DataFormat`）・装備（`Equipment`）・インベントリ（`Inventory`。`ItemStackInfo` の一覧）を取得する。アイテムはコンストラクタに渡された `IItemStackReader` で読む（省略時は `TagItemStackReader`）。キーが無いときは MCA の既定値にする。職業の表示名（`Profession`）は職業 ID から表示言語で求める。アルビノ・オッドアイ（`IsAlbino`・`IsHeterochromia`）は特性から求める。`GetHearts` で好感度（記録がなければ 0）、`GetNickname` であだ名、`GetSummary` で表示用の要約を返す |
+| | `VillagerEquipment` | 村人の装備（メインハンド・オフハンド・頭・胴・脚・足の `ItemStackInfo?`）。`HandItems` は [メイン, オフ]、`ArmorItems` は [足, 脚, 胴, 頭] の順に読む |
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |

@@ -294,6 +294,24 @@ namespace MCLibsTests.MCToolsCommonLib.Common
             Assert.Equal("00000001-0000-0002-0000-000300000004", uuid);
         }
 
+        // ── GetMinecraftVersion ───────────────────────────────────────────────
+
+        [Fact]
+        public void GetMinecraftVersion_ReadsVersionName()
+        {
+            TestMCA.CreateLevelDat(_temp.Path, [1, 2, 3, 4], "1.20.1");
+
+            Assert.Equal("1.20.1", CommonLib.GetMinecraftVersion(_temp.Combine("level.dat")));
+        }
+
+        [Fact]
+        public void GetMinecraftVersion_NoVersion_ReturnsEmpty()
+        {
+            TestMCA.CreateLevelDat(_temp.Path, [1, 2, 3, 4]);
+
+            Assert.Equal("", CommonLib.GetMinecraftVersion(_temp.Combine("level.dat")));
+        }
+
         // ── ClampFloor ────────────────────────────────────────────────────────
 
         [Theory]
