@@ -81,34 +81,27 @@ namespace MCLibsTests.Helpers
         }
 
         /// <summary>
-        /// &lt;savePath&gt;/data/mca_villages.dat を作成する。村ごとに建物を1つ持つ。
+        /// &lt;savePath&gt;/data/mca_villages.dat を作成する。村ごとに建物（種類 <c>house</c>）を1つ持ち、村 ID は 1 からの連番。
         /// </summary>
         /// <param name="savePath">ワールドのセーブデータのパス</param>
         /// <param name="villages">村の名前・住民の UUID・建物の範囲（pos0, pos1）の組</param>
         public static void CreateVillagesDat(string savePath, params (string name, string[] residents, (int x, int y, int z) pos0, (int x, int y, int z) pos1)[] villages)
         {
-            var villageList = new NbtList("villages", NbtTagType.Compound);
-            foreach (var village in villages)
-            {
-                var residentNames = new NbtCompound("residentNames");
-                foreach (string resident in village.residents)
-                {
-                    residentNames.Add(new NbtString(resident, "villager"));
-                }
+            CreateVillagesDat(savePath, villages.Select((village, index) =>
+                CreateVillageNbt(index + 1, village.name, village.residents, ("house", village.pos0, village.pos1))).ToArray());
+        }
 
-                villageList.Add(new NbtCompound
-                {
-                    new NbtString("name", village.name),
-                    residentNames,
-                    new NbtList("buildings", NbtTagType.Compound)
-                    {
-                        new NbtCompound
-                        {
-                            new NbtInt("pos0X", village.pos0.x), new NbtInt("pos0Y", village.pos0.y), new NbtInt("pos0Z", village.pos0.z),
-                            new NbtInt("pos1X", village.pos1.x), new NbtInt("pos1Y", village.pos1.y), new NbtInt("pos1Z", village.pos1.z),
-                        }
-                    }
-                });
+        /// <summary>
+        /// &lt;savePath&gt;/data/mca_villages.dat を作成する。
+        /// </summary>
+        /// <param name="savePath">ワールドのセーブデータのパス</param>
+        /// <param name="villages">村の NBT（<see cref="CreateVillageNbt"/> で作る）</param>
+        public static void CreateVillagesDat(string savePath, params NbtCompound[] villages)
+        {
+            var villageList = new NbtList("villages", NbtTagType.Compound);
+            foreach (NbtCompound village in villages)
+            {
+                villageList.Add(village);
             }
 
             var root = new NbtCompound("") { new NbtCompound("data") { villageList } };
@@ -361,6 +354,66 @@ namespace MCLibsTests.Helpers
                 new NbtIntArray("Position", [worldChunkX, worldChunkZ]),
                 list,
             };
+        }
+
+        /// <summary>
+        /// mca_villages.dat の村1件（<c>data.villages</c> の要素）の NBT を作る。
+        /// </summary>
+        /// <remarks>
+        /// <c>id</c>・<c>name</c>・<c>residentNames</c>・<c>buildings</c> だけを持つ。
+        /// <c>beds</c>・<c>reputation</c>・<c>unspentHearts</c> などは、テストで足す（<see cref="CreateReputationNbt"/>）。
+        /// </remarks>
+        /// <param name="id">村 ID</param>
+        /// <param name="name">村の名前</param>
+        /// <param name="residents">住民の UUID（ハイフン区切り）</param>
+        /// <param name="buildings">建物の種類と範囲（pos0, pos1）</param>
+        public static NbtCompound CreateVillageNbt(int id, string name, string[] residents, params (string type, (int x, int y, int z) pos0, (int x, int y, int z) pos1)[] buildings)
+        {
+            var residentNames = new NbtCompound("residentNames");
+            foreach (string resident in residents)
+            {
+                residentNames.Add(new NbtString(resident, "villager"));
+            }
+
+            var buildingList = new NbtList("buildings", NbtTagType.Compound);
+            foreach (var building in buildings)
+            {
+                buildingList.Add(new NbtCompound
+                {
+                    new NbtString("type", building.type),
+                    new NbtInt("pos0X", building.pos0.x), new NbtInt("pos0Y", building.pos0.y), new NbtInt("pos0Z", building.pos0.z),
+                    new NbtInt("pos1X", building.pos1.x), new NbtInt("pos1Y", building.pos1.y), new NbtInt("pos1Z", building.pos1.z),
+                });
+            }
+
+            return new NbtCompound
+            {
+                new NbtInt("id", id),
+                new NbtString("name", name),
+                residentNames,
+                buildingList,
+            };
+        }
+
+        /// <summary>
+        /// 村の <c>reputation</c>（<c>{&lt;プレイヤー&gt;: {&lt;村人&gt;: int}}</c>）の NBT を作る。
+        /// </summary>
+        /// <param name="players">プレイヤーの UUID と、村人の UUID ごとの好感度</param>
+        public static NbtCompound CreateReputationNbt(params (string player, (string villager, int hearts)[] hearts)[] players)
+        {
+            var reputation = new NbtCompound("reputation");
+            foreach (var player in players)
+            {
+                var hearts = new NbtCompound(player.player);
+                foreach (var villager in player.hearts)
+                {
+                    hearts.Add(new NbtInt(villager.villager, villager.hearts));
+                }
+
+                reputation.Add(hearts);
+            }
+
+            return reputation;
         }
 
         /// <summary>

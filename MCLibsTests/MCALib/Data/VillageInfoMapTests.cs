@@ -1,0 +1,100 @@
+using System.IO;
+using MCALib.Data;
+using MCLibsTests.Helpers;
+using MCToolsCommonLib.Common;
+
+namespace MCLibsTests.MCALib.Data
+{
+    /// <summary>
+    /// VillageInfoMap のテスト
+    /// </summary>
+    public class VillageInfoMapTests : IDisposable
+    {
+        private const string Player = "player-uuid";
+
+        private readonly TempDirectory _temp = new TempDirectory();
+
+        public void Dispose()
+        {
+            _temp.Dispose();
+        }
+
+        /// <summary>
+        /// 種類の違う建物 3 つ・ベッド 5・住民 2 人・プレイヤーの総好感度 12 の村
+        /// </summary>
+        private static VillageInfo CreateVillage()
+        {
+            return new VillageInfo
+            {
+                VillageId = 3,
+                VillageName = "Alpha",
+                ResidentCount = 2,
+                Beds = 5,
+                BuildingCounts = new Dictionary<string, int> { ["house"] = 2, ["inn"] = 1 },
+                Reputation = new Dictionary<string, int> { [Player] = 12 },
+            };
+        }
+
+        /// <summary>
+        /// CSV に出力し、ヘッダーと1行目を列名→値の辞書で返す。
+        /// </summary>
+        private Dictionary<string, string> WriteAndReadFirstRow(VillageInfoMap map)
+        {
+            string path = _temp.Combine("villages.csv");
+            CommonLib.WriteCsv(path, new List<VillageInfo> { CreateVillage() }, map);
+
+            string[] lines = File.ReadAllLines(path);
+            string[] header = lines[0].Split(',');
+            string[] values = lines[1].Split(',');
+            return header.Zip(values).ToDictionary(p => p.First, p => p.Second);
+        }
+
+        [Fact]
+        public void Constructor_WriteCsv_KeepsExistingColumnsAndAppendsNewColumns()
+        {
+            // 既存の列は名前・順番を変えず、新しい列は末尾に足す
+            string path = _temp.Combine("villages.csv");
+
+            CommonLib.WriteCsv(path, new List<VillageInfo> { new VillageInfo() }, new VillageInfoMap(Player));
+
+            string[] header = File.ReadAllLines(path)[0].Split(',');
+            string[] expected =
+            [
+                "village_name", "left_top_x", "left_top_y", "left_top_z", "right_bottom_x", "right_bottom_y", "right_bottom_z",
+                "center_x", "center_y", "center_z", "population", "guards", "guard_rate",
+                "village_id", "resident_count", "beds", "buildings", "reputation",
+            ];
+            Assert.Equal(expected, header);
+        }
+
+        [Fact]
+        public void Constructor_WriteCsv_WritesNewColumnValues()
+        {
+            var row = WriteAndReadFirstRow(new VillageInfoMap(Player));
+
+            Assert.Equal("3", row["village_id"]);
+            Assert.Equal("2", row["resident_count"]);
+            Assert.Equal("5", row["beds"]);
+            Assert.Equal("3", row["buildings"]);
+            Assert.Equal("12", row["reputation"]);
+        }
+
+        [Fact]
+        public void Constructor_OtherPlayer_ReputationIsZero()
+        {
+            var row = WriteAndReadFirstRow(new VillageInfoMap("other-player"));
+
+            Assert.Equal("0", row["reputation"]);
+        }
+
+        [Fact]
+        public void Constructor_Default_ReputationIsZero()
+        {
+            // プレイヤーを指定しないとき（WriteCsv<VillageInfo, VillageInfoMap> で使う）は 0
+            var row = WriteAndReadFirstRow(new VillageInfoMap());
+
+            Assert.Equal("Alpha", row["village_name"]);
+            Assert.Equal("0", row["reputation"]);
+        }
+    }
+}

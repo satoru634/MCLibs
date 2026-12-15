@@ -1,4 +1,5 @@
-﻿using CsvHelper.Configuration;
+﻿using CsvHelper;
+using CsvHelper.Configuration;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,12 +11,23 @@ namespace MCALib.Data
     /// <summary>
     /// VillageInfoクラスのCSVマッピングを定義するクラス
     /// </summary>
+    /// <remarks>
+    /// 既存の列（0〜12）は変えず、新しい列は末尾に足す。
+    /// </remarks>
     public class VillageInfoMap : ClassMap<VillageInfo>
     {
         /// <summary>
+        /// コンストラクタ（総好感度の列はプレイヤーなし＝0 になる）
+        /// </summary>
+        public VillageInfoMap() : this("")
+        {
+        }
+
+        /// <summary>
         /// コンストラクタ
         /// </summary>
-        public VillageInfoMap()
+        /// <param name="playerUUID">総好感度の列に出力するプレイヤーのUUID</param>
+        public VillageInfoMap(string playerUUID)
         {
             Map(m => m.VillageName).Index(0).Name("village_name");
             Map(m => m.LeftTop.X).Index(1).Name("left_top_x");
@@ -30,6 +42,11 @@ namespace MCALib.Data
             Map(m => m.Population).Index(10).Name("population");
             Map(m => m.Guards).Index(11).Name("guards");
             Map(m => m.GuardRate).Index(12).Name("guard_rate");
+            Map(m => m.VillageId).Index(13).Name("village_id");
+            Map(m => m.ResidentCount).Index(14).Name("resident_count");
+            Map(m => m.Beds).Index(15).Name("beds");
+            Map().Index(16).Name("buildings").Convert((ConvertToStringArgs<object> args) => ((VillageInfo)args.Value).GetTotalBuildings().ToString());
+            Map().Index(17).Name("reputation").Convert((ConvertToStringArgs<object> args) => ((VillageInfo)args.Value).GetReputation(playerUUID).ToString());
         }
     }
 }

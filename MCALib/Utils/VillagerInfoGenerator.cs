@@ -450,7 +450,7 @@ namespace MCALib.Utils
         /// </summary>
         public void OutputVillageInfo()
         {
-            CommonLib.WriteCsv<VillageInfo, VillageInfoMap>(Path.Combine(_outputBasePath, "all_village_info.csv"), VillageList);
+            CommonLib.WriteCsv(Path.Combine(_outputBasePath, "all_village_info.csv"), VillageList, new VillageInfoMap(_playerUUID));
             return;
         }
 
@@ -477,13 +477,19 @@ namespace MCALib.Utils
             // MCAの村情報を取得するために、mca_villages.datを読み込む
             NbtFile nbt = new NbtFile();
             nbt.LoadFromFile(Path.Combine(_savePath, "data", "mca_villages.dat"));
-            NbtList villages = (NbtList)nbt.RootTag["data"]["villages"];
+            NbtList? villages = NbtValueReader.GetList(NbtValueReader.GetCompound(nbt.RootTag, "data"), "villages");
 
-            // 村の情報を取得
-            foreach (NbtTag village in villages)
+            // 村の情報を取得（キーが無くても例外にしない）
+            foreach (NbtTag village in villages ?? new NbtList())
             {
-                AddResidentList((NbtCompound)village["residentNames"], village["name"].StringValue);
-                AddVillageRange((NbtList)village["buildings"], village["name"].StringValue);
+                if (village is not NbtCompound villageCompound)
+                {
+                    continue;
+                }
+
+                VillageInfo villageInfo = new VillageInfo(villageCompound);
+                AddResidentList(NbtValueReader.GetCompound(villageCompound, "residentNames"), villageInfo.VillageName);
+                VillageList.Add(villageInfo);
             }
 
             return;
@@ -492,47 +498,16 @@ namespace MCALib.Utils
         /// <summary>
         /// 住民リスト追加
         /// </summary>
-        /// <param name="villagers">村人リスト(NBTフォーマット)</param>
+        /// <param name="villagers">村人リスト(NBTフォーマット。無いときは null)</param>
         /// <param name="villageName">村の名前</param>
-        private void AddResidentList(in NbtCompound villagers, string villageName)
+        private void AddResidentList(NbtCompound? villagers, string villageName)
         {
             // 村人を住民リストに追加
-            foreach (NbtTag villager in villagers)
+            foreach (NbtTag villager in villagers ?? new NbtCompound())
             {
-                _regidentList.Add(villager.Name, villageName);
+                _regidentList.Add(villager.Name!, villageName);
             }
 
-            return;
-        }
-
-        /// <summary>
-        /// 村の範囲追加
-        /// </summary>
-        /// <param name="buildings">建物リスト(NBTフォーマット)</param>
-        /// <param name="villageName">村の名前</param>
-        private void AddVillageRange(NbtList buildings, string villageName)
-        {
-            // 村の範囲を決定するための初期値設定
-            VillageInfo villageRange = new VillageInfo();
-            villageRange.VillageName = villageName;
-            villageRange.LeftTop = new Point3D(int.MaxValue, int.MaxValue, int.MaxValue);
-            villageRange.RightBottom = new Point3D(int.MinValue, int.MinValue, int.MinValue);
-
-            // 建物の座標から村の範囲を決定する
-            foreach (NbtTag building in buildings)
-            {
-                villageRange.LeftTop.Min(building["pos0X"].IntValue, building["pos0Y"].IntValue, building["pos0Z"].IntValue);
-                villageRange.RightBottom.Max(building["pos1X"].IntValue, building["pos1Y"].IntValue, building["pos1Z"].IntValue);
-            }
-
-            // 村の外側に32ブロック分のマージンを追加する
-            villageRange.LeftTop.ShiftAll(-32);
-            villageRange.RightBottom.ShiftAll(32);
-
-            // 村の中心を取得
-            villageRange.Center = CommonLib.GetBoxCenter(villageRange.LeftTop, villageRange.RightBottom);
-
-            VillageList.Add(villageRange);
             return;
         }
 
