@@ -212,6 +212,87 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("-", wanderer.ResidenceVillageName);
         }
 
+        /// <summary>
+        /// 村 Alpha（ID 5、ベッド 4、house 2・inn 1）に住民が1人いるワールドを作成する。
+        /// プレイヤーの reputation は 20 と 3、unspentHearts（A・B 形式）は 7。
+        /// </summary>
+        private void CreateWorldWithVillageItems()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            var village = TestMCA.CreateVillageNbt(5, "Alpha", [TestMCA.ToUUIDString(ResidentUUID)],
+                ("house", (0, 60, 0), (10, 70, 10)),
+                ("house", (2, 60, 2), (4, 64, 4)),
+                ("inn", (6, 60, 6), (8, 64, 8)));
+            village.Add(new fNbt.NbtInt("beds", 4));
+            village.Add(TestMCA.CreateReputationNbt((Player, [(TestMCA.ToUUIDString(ResidentUUID), 20), (TestMCA.ToUUIDString(WandererUUID), 3)])));
+            village.Add(new fNbt.NbtCompound("unspentHearts") { new fNbt.NbtInt(Player, 7) });
+            TestMCA.CreateVillagesDat(SavePath, village);
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:guard", (Player, 20)))));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ReadsVillageItems()
+        {
+            CreateWorldWithVillageItems();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal(5, village.VillageId);
+            Assert.Equal(1, village.ResidentCount);
+            Assert.Equal(4, village.Beds);
+            Assert.Equal(new Dictionary<string, int> { ["house"] = 2, ["inn"] = 1 }, village.BuildingCounts);
+            Assert.Equal(30, village.GetReputation(Player));
+            Assert.Equal(1, village.Population);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_VillageWithoutKeys_ReadsOtherVillages()
+        {
+            // キーが欠けた村があっても例外にせず、ほかの村も読む
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                new fNbt.NbtCompound(),
+                TestMCA.CreateVillageNbt(2, "Alpha", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10))));
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5)))));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(2, generator.VillageList.Count);
+            var alpha = generator.FindVillage("Alpha")!;
+            Assert.Equal(2, alpha.VillageId);
+            Assert.Equal(1, alpha.Population);
+            var unnamed = generator.FindVillage("")!;
+            Assert.Equal(VillageInfo.NoVillageId, unnamed.VillageId);
+            Assert.Empty(unnamed.BuildingCounts);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_VillagesDatWithoutVillages_HasNoVillages()
+        {
+            // data.villages が無いときは村なしとして読む
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            string dataPath = Path.Combine(SavePath, "data");
+            Directory.CreateDirectory(dataPath);
+            new fNbt.NbtFile(new fNbt.NbtCompound("") { new fNbt.NbtCompound("data") })
+                .SaveToFile(Path.Combine(dataPath, "mca_villages.dat"), fNbt.NbtCompression.GZip);
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5)))));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Empty(generator.VillageList);
+            Assert.Single(generator.VillagerList);
+        }
+
         [Fact]
         public async Task StartGenerateInfoAll_WritesIntermediateFiles()
         {
@@ -715,6 +796,24 @@ namespace MCLibsTests.MCALib.Utils
             string[] lines = File.ReadAllLines(Path.Combine(OutputBasePath, WorldName, "all_village_info.csv"));
             Assert.Equal(2, lines.Length);
             Assert.StartsWith("Alpha,", lines[1]);
+        }
+
+        [Fact]
+        public async Task OutputVillageInfo_WritesNewColumnsWithPlayerReputation()
+        {
+            CreateWorldWithVillageItems();
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            generator.OutputVillageInfo();
+
+            string[] lines = File.ReadAllLines(Path.Combine(OutputBasePath, WorldName, "all_village_info.csv"));
+            var row = lines[0].Split(',').Zip(lines[1].Split(',')).ToDictionary(p => p.First, p => p.Second);
+            Assert.Equal("5", row["village_id"]);
+            Assert.Equal("1", row["resident_count"]);
+            Assert.Equal("4", row["beds"]);
+            Assert.Equal("3", row["buildings"]);
+            Assert.Equal("30", row["reputation"]);
         }
 
         // ── OutputSkin ────────────────────────────────────────────────────────
