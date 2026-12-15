@@ -111,9 +111,12 @@ namespace MCALib.Utils
         private string _regionResultBasePath = "";
 
         /// <summary>
-        /// 住民リスト
+        /// 住民リスト（村人の UUID → 住んでいる村）
         /// </summary>
-        private Dictionary<string, string> _regidentList;
+        /// <remarks>
+        /// 村の名前は無いことも重なることもあるので、名前ではなく <see cref="VillageList"/> の村そのもので持つ。
+        /// </remarks>
+        private Dictionary<string, VillageInfo> _residentVillages;
 
         /// <summary>
         /// 処理済みエンティティファイルリスト
@@ -151,7 +154,7 @@ namespace MCALib.Utils
             _itemReader = ItemStackReaders.ForMinecraftVersion(MinecraftVersion);
             _savePath = "";
             _regionResultBasePath = "";
-            _regidentList = new Dictionary<string, string>();
+            _residentVillages = new Dictionary<string, VillageInfo>();
             _entitiesList = new Dictionary<string, string>();
             _skinGenerator = new VillagerSkinGenerator();
         }
@@ -179,7 +182,7 @@ namespace MCALib.Utils
             MinecraftVersion = CommonLib.GetMinecraftVersion(Path.Combine(_savePath, "level.dat"));
             _itemReader = ItemStackReaders.ForMinecraftVersion(MinecraftVersion);
 
-            _regidentList = new Dictionary<string, string>();
+            _residentVillages = new Dictionary<string, VillageInfo>();
             _entitiesList = new Dictionary<string, string>();
 
             _skinGenerator = new VillagerSkinGenerator(_gameDirectory);
@@ -221,7 +224,7 @@ namespace MCALib.Utils
                 // マネージドオブジェクトの解放は Dispose() から呼ばれたときだけ行う
                 VillageList.Clear();
                 VillagerList.Clear();
-                _regidentList.Clear();
+                _residentVillages.Clear();
                 _entitiesList.Clear();
                 _skinGenerator.Dispose();
             }
@@ -359,6 +362,10 @@ namespace MCALib.Utils
         /// <summary>
         /// 村人選択
         /// </summary>
+        /// <remarks>
+        /// 住民リストでその村に属する村人と、どの村にも属さず村の範囲内にいる村人を返す。
+        /// 村は <see cref="VillageList"/> の要素（<see cref="FindVillage"/> などで取得したもの）を渡す。
+        /// </remarks>
         /// <param name="targetVillage">対象の村情報</param>
         /// <returns>対象の村に住んでいる村人情報</returns>
         public List<MCAVillagerInfo> SelectVillagers(VillageInfo? targetVillage)
@@ -369,13 +376,14 @@ namespace MCALib.Utils
                 return new List<MCAVillagerInfo>();
             }
 
-            // 対象の村に住んでいる村人をフィルタリング
-            List<MCAVillagerInfo> villageFilter = VillagerList.Where(villager => villager.ResidenceVillageName == targetVillage.VillageName).ToList();
+            // 対象の村に住んでいる村人をフィルタリング（名前は無いことも重なることもあるので、村そのもので比べる）
+            List<MCAVillagerInfo> villageFilter = VillagerList.Where(villager =>
+                _residentVillages.TryGetValue(villager.UUID, out VillageInfo? home) && ReferenceEquals(home, targetVillage)).ToList();
 
             // 住民リストに登録されていない村人をフィルタリング（範囲が無い村では選ばない）
             List<MCAVillagerInfo> noVillageFilter = VillagerList.Where(villager =>
                 targetVillage.HasRange &&
-                villager.ResidenceVillageName == "-" &&
+                !_residentVillages.ContainsKey(villager.UUID) &&
                 villager.CoordinatePos.X >= targetVillage.LeftTop.X &&
                 villager.CoordinatePos.Y >= targetVillage.LeftTop.Y &&
                 villager.CoordinatePos.Z >= targetVillage.LeftTop.Z &&
@@ -472,7 +480,7 @@ namespace MCALib.Utils
         /// </summary>
         private void GenerateVillageInfo()
         {
-            _regidentList.Clear();
+            _residentVillages.Clear();
             VillageList.Clear();
 
             // MCAの村情報を取得するために、mca_villages.datを読み込む
@@ -489,7 +497,7 @@ namespace MCALib.Utils
                 }
 
                 VillageInfo villageInfo = new VillageInfo(villageCompound);
-                AddResidentList(NbtValueReader.GetCompound(villageCompound, "residentNames"), villageInfo.VillageName);
+                AddResidentList(NbtValueReader.GetCompound(villageCompound, "residentNames"), villageInfo);
                 VillageList.Add(villageInfo);
             }
 
@@ -499,17 +507,29 @@ namespace MCALib.Utils
         /// <summary>
         /// 住民リスト追加
         /// </summary>
+        /// <remarks>
+        /// 同じ村人が複数の村の住民になっているときは、先に読んだ村の住民にする。
+        /// </remarks>
         /// <param name="villagers">村人リスト(NBTフォーマット。無いときは null)</param>
-        /// <param name="villageName">村の名前</param>
-        private void AddResidentList(NbtCompound? villagers, string villageName)
+        /// <param name="village">村</param>
+        private void AddResidentList(NbtCompound? villagers, VillageInfo village)
         {
             // 村人を住民リストに追加
             foreach (NbtTag villager in villagers ?? new NbtCompound())
             {
-                _regidentList.Add(villager.Name!, villageName);
+                _residentVillages.TryAdd(villager.Name!, village);
             }
 
             return;
+        }
+
+        /// <summary>
+        /// 村人に、住民リストから住んでいる村の名前を設定する（住民でなければ "-"）。
+        /// </summary>
+        /// <param name="villager">村人情報</param>
+        private void RecordResidence(MCAVillagerInfo villager)
+        {
+            villager.ResidenceVillageName = _residentVillages.TryGetValue(villager.UUID, out VillageInfo? home) ? home.VillageName : "-";
         }
 
         /// <summary>
@@ -674,6 +694,8 @@ namespace MCALib.Utils
                 List<MCAVillagerInfo>? regionVillagerData = CommonLib.ReadJson<List<MCAVillagerInfo>>(intermediatePath);
                 if (regionVillagerData != null)
                 {
+                    // 住んでいる村は、キャッシュの値ではなく今の住民リストで決める
+                    regionVillagerData.ForEach(RecordResidence);
                     VillagerList.AddRange(regionVillagerData);
                 }
             }
@@ -798,7 +820,7 @@ namespace MCALib.Utils
             try
             {
                 MCAVillagerInfo villager = new MCAVillagerInfo(entity, _playerUUID, regionPos, chunkPos, worldChunkPos, _itemReader);
-                villager.RecordResidenceVillageName(_regidentList);
+                RecordResidence(villager);
                 villagers.Add(villager);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
