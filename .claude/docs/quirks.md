@@ -7,7 +7,7 @@
 - `BlockModelLoarder`（Loader ではない）、`ExsistsItemID`、`AddTexureImages`、`GetMincraftPath`
 - `ResourcePackInfo.cs` の名前空間は `MCToolsCommonLib.Util`（他は `MCToolsCommonLib.Utils`）
 - `CommonLib` などの静的メソッドは `static public` の順で宣言されています。新規追加時も合わせてください。
-- MCALib: `MCAVillagerInfo.RecordResidenceVillageName` の引数名と `VillagerInfoGenerator._regidentList` は `regident`（resident ではない）。`VillagerSkinGenerator.GetOriginalSkinPath` はパスではなく素体画像を返します。
+- MCALib: `MCAVillagerInfo.RecordResidenceVillageName` の引数名は `regident`（resident ではない）。`VillagerInfoGenerator` はこのメソッドを使わず、住民リスト（`_residentVillages`）から村の名前を設定します。`VillagerSkinGenerator.GetOriginalSkinPath` はパスではなく素体画像を返します。
 
 ## MCALib（MCA Reborn）の前提
 
@@ -17,7 +17,7 @@
   - `TagItemStackReader` は Minecraft 1.20.1 と同じ規則で読みます。エンチャントの ID に名前空間が無ければ `minecraft:` を付け、レベルは 0〜255 に丸めます。エンチャントの本（`minecraft:enchanted_book`）だけは、`Enchantments` ではなく `StoredEnchantments` を読みます。空気（`minecraft:air`）・個数 0 以下・`{}` は空のスロット（null）です。付けた名前（`display.Name`）は JSON テキストから文字列を取り出し、JSON として読めなければ空文字にします（Minecraft も表示しません）。`Tag` の文字列は `CommonLib.GenerateDataTagCompound` で作ります。リストの要素は Compound に限らず、`display.Lore` などの文字列のリストも文字列にします（前は Compound 以外の要素で例外になっていた）。
   - アイテム数は、1.20.4 までの `Count` と 1.20.5 以降の `count` の両方を読みます（どちらも無ければ 1。`CommonLib.GetItemInfo` も同じ）。1.20.5 以降のアイテムの `components`（名前・エンチャント・耐久値）は読みません。
   - インベントリは `Inventory`（`ItemStackInfo`）に入れ、基底クラスの `ItemInfo`（`InventoryItem`）は空のままにします。
-  - 村（`VillageInfo`）は形式を判定せずに読みます。キーは新旧でほとんど変わらず、違いは A・B 形式にだけある `unspentHearts` です。総好感度は、キーがあれば足すことで形式ごとの計算（A・B：`reputation` の合計＋`unspentHearts`、C：`reputation` の合計）になります。ゲーム内の表示と一致するかは未確認です。村 ID は 0 から始まるので、`id` が無いときは -1（`VillageInfo.NoVillageId`）にします。`type` が無い建物は `building`（MCA の既定の種類）として数えます。建物が無い村は範囲が決まらないので `HasRange` を false にし、範囲による村の検索・村人の選択から外します（座標は (0, 0, 0)。CSV では `has_range` の列で見分けます）。合計は MCA と同じく int で足し、あふれたときは折り返します。
+  - 村（`VillageInfo`）は形式を判定せずに読みます。キーは新旧でほとんど変わらず、違いは A・B 形式にだけある `unspentHearts` です。総好感度は、キーがあれば足すことで形式ごとの計算（A・B：`reputation` の合計＋`unspentHearts`、C：`reputation` の合計）になります。ゲーム内の表示と一致するかは未確認です。村 ID は 0 から始まるので、`id` が無いときは -1（`VillageInfo.NoVillageId`）にします。`type` が無い建物は `building`（MCA の既定の種類）として数えます。`buildings` の要素は compound だけを建物とします。建物が無い村は範囲が決まらないので `HasRange` を false にし、範囲による村の検索・村人の選択から外します（座標は (0, 0, 0)。CSV では `has_range` の列で見分けます）。合計は MCA と同じく int で足し、あふれたときは折り返します。
   - 新しい形式の変換規則は MCA 7.7.3 のソースの移植です。MCA が形式を変えたら（`MCADataVersion` が 2 以上）、変換は行わずに C 形式として読み、読めない項目は既定値になります。
   - 遺伝子の既定値は 0.5 です。遺伝子を持たない `MCAVillagerInfo` を手で作ると、素体は 2 番・顔は 11 番を探します（テストでスキンを作るときは遺伝子を 0 にそろえています）。
 - 乗り物に乗った村人は `minecraft:boat` の `Passengers` だけを見ています（1.21.2 以降の木材別のボート ID や、他の乗り物は対象外）。

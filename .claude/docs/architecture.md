@@ -73,14 +73,14 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
    - `cache_info.json` の `SchemaVersion` が `VillagerInfoGenerator.CacheSchemaVersion` と違う（ファイルが無い場合も）ときは、`_region/` の JSON と `entities_list.json` を消して、全体を読み直します。
    - `entities_list.json`（前回処理したエンティティファイルのタイムスタンプ）を読み込みます。
    - `data/mca_villages.dat` の `data.villages` を読み、1件ごとに `VillageInfo` を作ります（キーが無くても例外にしません）。
-     - `residentNames` のキー（村人 UUID）→ 村の名前を住民リストに登録します。件数は `ResidentCount` です。
+     - `residentNames` のキー（村人 UUID）→ 村（`VillageInfo` そのもの）を住民リスト（`_residentVillages`）に登録します。村の名前は無いことも重なることもあるので、名前では紐付けません。同じ村人が複数の村にいるときは、先に読んだ村の住民にします。件数は `ResidentCount` です。
      - `buildings` の `pos0X/Y/Z` の最小値と `pos1X/Y/Z` の最大値を村の範囲とし、外側に 32 ブロック（`VillageInfo.RangeMargin`）のマージンを加えます。中心は範囲の中心です。建物が無い村は範囲なし（`HasRange` が false）にします。建物の種類（`type`）ごとの数も数えます。
      - 総好感度は、プレイヤーごとに `reputation.<プレイヤー>` の値の合計に `unspentHearts.<プレイヤー>` を足したものです（MCA の `Village.getReputation`）。
 3. **村人の読み込み**（`GenerateInfoAll`、`Task.Run` で別スレッド実行）
    - `entities/*.mca`（ファイル名 `r.<X>.<Z>.mca` からリージョン座標を取得）を順に処理し、1ファイルごとに `IProgress<ProgressInfo>` へ進捗を通知します。`CancelGenerate` でキャンセルできます。
    - ファイルの最終更新日時が `entities_list.json` の値と異なる場合だけ、`MCRegion` で 32x32 チャンクを読み、`_region/region_<X>_<Z>.json` に中間結果を保存します。同じ場合は中間結果の JSON を読み込みます。
    - チャンクの `Position` が無いときは、リージョン座標×32＋リージョン内のチャンク座標をワールドチャンク座標にします。
-   - チャンクの `Entities` のうち、ID が `mca:male_villager` / `mca:female_villager` のもの、および `minecraft:boat` の `Passengers` にいる MCA 村人を `MCAVillagerInfo` にします。住民リストにあれば住んでいる村の名前を設定します（なければ `"-"`）。
+   - チャンクの `Entities` のうち、ID が `mca:male_villager` / `mca:female_villager` のもの、および `minecraft:boat` の `Passengers` にいる MCA 村人を `MCAVillagerInfo` にします。住民リストにあれば住んでいる村の名前を設定します（なければ `"-"`）。中間結果の JSON から読んだ村人も、今の住民リストで設定し直します。
    - 1人の村人の読み取りに失敗しても（座標・UUID が読めないなど）、全体は止めずにその村人を読み飛ばし、`SkippedVillagerCount` に数えます。読み飛ばした村人がいたエンティティファイルは `entities_list.json` に更新日時を記録しないので、次の読み込みでも読み直します（件数は毎回数えられます）。
 4. **村の集計**（`UpdateVillageInfo`）
    - 村ごとに `SelectVillagers` で村人を集め、職業 ID が `NonResidentProfessionIds`（無法者）以外を人口、`GuardProfessionIds`（衛兵・弓兵）を衛兵として数え、衛兵率を算出します。表示名は言語で変わるため、職業 ID で判定します。村の一覧は名前順に並べます。
@@ -90,7 +90,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 
 - `FindVillage(name)`: 名前が一致する村を返します。
 - `FindVillageForTargetRange(PointRange)`: 村の範囲（`LeftTop`～`RightBottom` の矩形）が検索範囲の円と重なる村を、中心までの距離が近い順に返します（XZ 平面のみ。同じ距離の村は `VillageList` の順。範囲が無い村は含めない）。
-- `SelectVillagers(village)`: 住民リストでその村に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します（範囲が無い村では、住民リストの村人だけ）。
+- `SelectVillagers(village)`: 住民リストでその村（`VillageList` の要素。名前ではなく村そのもので比べる）に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します（範囲が無い村では、住民リストの村人だけ）。
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。総好感度の列は `level.dat` のプレイヤーの値です。
 - `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。
 - `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。

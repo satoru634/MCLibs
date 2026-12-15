@@ -42,7 +42,7 @@ namespace MCALib.Data
         /// 村の範囲（<see cref="LeftTop"/>・<see cref="RightBottom"/>・<see cref="Center"/>）があるか
         /// </summary>
         /// <remarks>
-        /// 建物が1つも無い村（<c>buildings</c> が無い・空）は範囲が決まらないので false にし、座標はすべて (0, 0, 0) にする。
+        /// 建物が1つも無い村（<c>buildings</c> が無い・空・compound の要素が無い）は範囲が決まらないので false にし、座標はすべて (0, 0, 0) にする。
         /// 範囲が無い村は、範囲による村の検索や村人の選択の対象にしない。手で作った村（既定のコンストラクタ）は true。
         /// </remarks>
         public bool HasRange { get; set; }
@@ -136,7 +136,8 @@ namespace MCALib.Data
             ResidentCount = NbtValueReader.GetCompound(village, "residentNames")?.Count ?? 0;
             Beds = NbtValueReader.GetInt(village, "beds");
 
-            NbtList? buildings = NbtValueReader.GetList(village, "buildings");
+            // 建物は compound の要素だけを数える（文字列などの要素は建物にしない）
+            List<NbtCompound> buildings = NbtValueReader.GetList(village, "buildings")?.OfType<NbtCompound>().ToList() ?? new List<NbtCompound>();
             SetRange(buildings);
             BuildingCounts = CountBuildings(buildings);
             Reputation = SumReputation(NbtValueReader.GetCompound(village, "reputation"), NbtValueReader.GetCompound(village, "unspentHearts"));
@@ -196,10 +197,10 @@ namespace MCALib.Data
         /// 全建物の <c>pos0*</c> の最小値から <c>pos1*</c> の最大値までを取り、外側に <see cref="RangeMargin"/> の余白を足す。
         /// 建物が無いときは範囲なし（<see cref="HasRange"/> が false、座標は (0, 0, 0)）にする。
         /// </remarks>
-        /// <param name="buildings">建物のリスト（無いときは null）</param>
-        private void SetRange(NbtList? buildings)
+        /// <param name="buildings">建物の一覧</param>
+        private void SetRange(List<NbtCompound> buildings)
         {
-            if ((buildings == null) || (buildings.Count == 0))
+            if (buildings.Count == 0)
             {
                 HasRange = false;
                 LeftTop = new Point3D();
@@ -211,7 +212,7 @@ namespace MCALib.Data
             HasRange = true;
             LeftTop = new Point3D(int.MaxValue, int.MaxValue, int.MaxValue);
             RightBottom = new Point3D(int.MinValue, int.MinValue, int.MinValue);
-            foreach (NbtTag building in buildings)
+            foreach (NbtCompound building in buildings)
             {
                 LeftTop.Min(NbtValueReader.GetInt(building, "pos0X"), NbtValueReader.GetInt(building, "pos0Y"), NbtValueReader.GetInt(building, "pos0Z"));
                 RightBottom.Max(NbtValueReader.GetInt(building, "pos1X"), NbtValueReader.GetInt(building, "pos1Y"), NbtValueReader.GetInt(building, "pos1Z"));
@@ -225,12 +226,12 @@ namespace MCALib.Data
         /// <summary>
         /// 建物の種類ごとの数を数える。
         /// </summary>
-        /// <param name="buildings">建物のリスト（無いときは null）</param>
+        /// <param name="buildings">建物の一覧</param>
         /// <returns>建物の種類ごとの数</returns>
-        private static Dictionary<string, int> CountBuildings(NbtList? buildings)
+        private static Dictionary<string, int> CountBuildings(List<NbtCompound> buildings)
         {
             Dictionary<string, int> counts = new Dictionary<string, int>();
-            foreach (NbtTag building in buildings ?? new NbtList())
+            foreach (NbtCompound building in buildings)
             {
                 string type = NbtValueReader.GetString(building, "type");
                 if (string.IsNullOrEmpty(type))

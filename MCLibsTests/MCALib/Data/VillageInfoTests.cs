@@ -96,6 +96,20 @@ namespace MCLibsTests.MCALib.Data
         }
 
         [Fact]
+        public void Constructor_Nbt_NonCompoundBuildings_AreIgnored()
+        {
+            // buildings が compound 以外（文字列など）のリストなら、建物として数えず、範囲も作らない
+            var village = TestMCA.CreateVillageNbt(1, "Alpha", []);
+            village["buildings"] = new NbtList("buildings", NbtTagType.String) { new NbtString("house") };
+
+            var info = new VillageInfo(village);
+
+            Assert.Empty(info.BuildingCounts);
+            Assert.False(info.HasRange);
+            Assert.Equal((0, 0, 0), (info.Center.X, info.Center.Y, info.Center.Z));
+        }
+
+        [Fact]
         public void Constructor_Nbt_CountsBuildingsByType()
         {
             var village = TestMCA.CreateVillageNbt(1, "Alpha", [],

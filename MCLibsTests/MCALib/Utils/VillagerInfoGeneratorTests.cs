@@ -294,6 +294,95 @@ namespace MCLibsTests.MCALib.Utils
             return generator;
         }
 
+        /// <summary>
+        /// 村 ID 1（建物 0,60,0～10,70,10）と村 ID 2（建物 1000,60,1000～1010,70,1010）に、住民が1人ずつ（衛兵）いるワールドを作成する。
+        /// </summary>
+        /// <param name="name1">村 ID 1 の名前（null なら name キーを消す）</param>
+        /// <param name="name2">村 ID 2 の名前（null なら name キーを消す）</param>
+        private void CreateWorldWithTwoVillages(string? name1, string? name2)
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            var village1 = TestMCA.CreateVillageNbt(1, name1 ?? "", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10)));
+            var village2 = TestMCA.CreateVillageNbt(2, name2 ?? "", [TestMCA.ToUUIDString(WandererUUID)], ("house", (1000, 60, 1000), (1010, 70, 1010)));
+            if (name1 == null)
+            {
+                village1.Remove("name");
+            }
+
+            if (name2 == null)
+            {
+                village2.Remove("name");
+            }
+
+            TestMCA.CreateVillagesDat(SavePath, village1, village2);
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0,
+                    TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5)),
+                    TestMCA.CreateVillagerNbt(WandererUUID, (1005, 64, 1005)))));
+        }
+
+        [Theory]
+        [InlineData(null, null)]
+        [InlineData("Alpha", "Alpha")]
+        public async Task SelectVillagers_SameOrMissingNames_SelectsResidentsOfEachVillage(string? name1, string? name2)
+        {
+            // 名前が無い・同じ村が2つあっても、住民はそれぞれの村だけに数える
+            CreateWorldWithTwoVillages(name1, name2);
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var village1 = generator.VillageList.Single(v => v.VillageId == 1);
+            var village2 = generator.VillageList.Single(v => v.VillageId == 2);
+            Assert.Equal(TestMCA.ToUUIDString(ResidentUUID), Assert.Single(generator.SelectVillagers(village1)).UUID);
+            Assert.Equal(TestMCA.ToUUIDString(WandererUUID), Assert.Single(generator.SelectVillagers(village2)).UUID);
+            Assert.Equal((1, 1), (village1.Population, village1.Guards));
+            Assert.Equal((1, 1), (village2.Population, village2.Guards));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ResidentOfTwoVillages_BelongsToFirstVillage()
+        {
+            // 同じ村人が2つの村の住民になっていても例外にせず、先に読んだ村の住民にする
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                TestMCA.CreateVillageNbt(1, "Alpha", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10))),
+                TestMCA.CreateVillageNbt(2, "Beta", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (1000, 60, 1000), (1010, 70, 1010))));
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5)))));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal("Alpha", Assert.Single(generator.VillagerList).ResidenceVillageName);
+            Assert.Equal(1, generator.FindVillage("Alpha")!.Population);
+            Assert.Equal(0, generator.FindVillage("Beta")!.Population);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_CurrentCache_UsesCurrentResidentList()
+        {
+            // エンティティのキャッシュを使うときも、住んでいる村は今の mca_villages.dat で決める
+            CreateWorld();
+            using (var first = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath))
+            {
+                await first.StartGenerateInfoAll(new ProgressRecorder());
+            }
+
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [TestMCA.ToUUIDString(WandererUUID)], (0, 60, 0), (10, 70, 10)));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            var resident = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(ResidentUUID));
+            var wanderer = generator.VillagerList.Single(v => v.UUID == TestMCA.ToUUIDString(WandererUUID));
+            Assert.Equal("-", resident.ResidenceVillageName);
+            Assert.Equal("Alpha", wanderer.ResidenceVillageName);
+        }
+
         [Fact]
         public async Task FindVillageForTargetRange_VillageWithoutBuildings_IsExcluded()
         {
