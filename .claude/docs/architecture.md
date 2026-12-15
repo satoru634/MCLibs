@@ -55,8 +55,8 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
-| | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
-| | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`）は末尾にある。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`reputation` を足した |
+| | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
+| | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`）は末尾にある。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range` を足した |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
 | | `VillagerSkinGenerator` | 村人の遺伝子・髪・服などの情報から 64x64 のスキン画像を合成する。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
 | `Utils/Format/` | `McaFormatDetector` | 村人の NBT から形式（`McaDataFormat`）を判定する（村人1人ごと） |
@@ -74,7 +74,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
    - `entities_list.json`（前回処理したエンティティファイルのタイムスタンプ）を読み込みます。
    - `data/mca_villages.dat` の `data.villages` を読み、1件ごとに `VillageInfo` を作ります（キーが無くても例外にしません）。
      - `residentNames` のキー（村人 UUID）→ 村の名前を住民リストに登録します。件数は `ResidentCount` です。
-     - `buildings` の `pos0X/Y/Z` の最小値と `pos1X/Y/Z` の最大値を村の範囲とし、外側に 32 ブロック（`VillageInfo.RangeMargin`）のマージンを加えます。中心は範囲の中心です。建物の種類（`type`）ごとの数も数えます。
+     - `buildings` の `pos0X/Y/Z` の最小値と `pos1X/Y/Z` の最大値を村の範囲とし、外側に 32 ブロック（`VillageInfo.RangeMargin`）のマージンを加えます。中心は範囲の中心です。建物が無い村は範囲なし（`HasRange` が false）にします。建物の種類（`type`）ごとの数も数えます。
      - 総好感度は、プレイヤーごとに `reputation.<プレイヤー>` の値の合計に `unspentHearts.<プレイヤー>` を足したものです（MCA の `Village.getReputation`）。
 3. **村人の読み込み**（`GenerateInfoAll`、`Task.Run` で別スレッド実行）
    - `entities/*.mca`（ファイル名 `r.<X>.<Z>.mca` からリージョン座標を取得）を順に処理し、1ファイルごとに `IProgress<ProgressInfo>` へ進捗を通知します。`CancelGenerate` でキャンセルできます。
@@ -89,8 +89,8 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 ### 村の検索・出力
 
 - `FindVillage(name)`: 名前が一致する村を返します。
-- `FindVillageForTargetRange(PointRange)`: 村の範囲（`LeftTop`～`RightBottom` の矩形）が検索範囲の円と重なる村を、中心までの距離が近い順に返します（XZ 平面のみ。同じ距離の村は `VillageList` の順）。
-- `SelectVillagers(village)`: 住民リストでその村に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します。
+- `FindVillageForTargetRange(PointRange)`: 村の範囲（`LeftTop`～`RightBottom` の矩形）が検索範囲の円と重なる村を、中心までの距離が近い順に返します（XZ 平面のみ。同じ距離の村は `VillageList` の順。範囲が無い村は含めない）。
+- `SelectVillagers(village)`: 住民リストでその村に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します（範囲が無い村では、住民リストの村人だけ）。
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。総好感度の列は `level.dat` のプレイヤーの値です。
 - `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。
 - `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。

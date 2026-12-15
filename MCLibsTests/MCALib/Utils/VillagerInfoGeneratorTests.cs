@@ -271,6 +271,52 @@ namespace MCLibsTests.MCALib.Utils
             var unnamed = generator.FindVillage("")!;
             Assert.Equal(VillageInfo.NoVillageId, unnamed.VillageId);
             Assert.Empty(unnamed.BuildingCounts);
+            Assert.False(unnamed.HasRange);
+        }
+
+        /// <summary>
+        /// 村 Alpha（建物 0,60,0～10,70,10）と、建物が無い村 Empty があるワールドを作成し、読み込む。
+        /// どの村にも属さない村人が (0, 0, 0)（範囲が無い村の座標）にいる。
+        /// </summary>
+        private async Task<VillagerInfoGenerator> CreateGeneratedWithRangelessVillageAsync()
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            TestMCA.CreateVillagesDat(SavePath,
+                TestMCA.CreateVillageNbt(1, "Alpha", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10))),
+                TestMCA.CreateVillageNbt(2, "Empty", []));
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0,
+                    TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5)),
+                    TestMCA.CreateVillagerNbt(WandererUUID, (0, 0, 0), "minecraft:farmer"))));
+            var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            return generator;
+        }
+
+        [Fact]
+        public async Task FindVillageForTargetRange_VillageWithoutBuildings_IsExcluded()
+        {
+            using var generator = await CreateGeneratedWithRangelessVillageAsync();
+
+            // どこを検索しても、範囲が無い村は見つからない
+            var nearOrigin = generator.FindVillageForTargetRange(new PointRange(0, 0, 100));
+            var farAway = generator.FindVillageForTargetRange(new PointRange(100000, 100000, 10));
+
+            Assert.Equal("Alpha", Assert.Single(nearOrigin).VillageName);
+            Assert.Empty(farAway);
+        }
+
+        [Fact]
+        public async Task SelectVillagers_VillageWithoutBuildings_ReturnsOnlyResidents()
+        {
+            using var generator = await CreateGeneratedWithRangelessVillageAsync();
+
+            // 範囲が無い村では、座標で村人を選ばない（住民リストの村人だけ）
+            var empty = generator.SelectVillagers(generator.FindVillage("Empty"));
+
+            Assert.Empty(empty);
+            Assert.Equal(0, generator.FindVillage("Empty")!.Population);
         }
 
         [Fact]

@@ -62,7 +62,7 @@ namespace MCLibsTests.MCALib.Data
             [
                 "village_name", "left_top_x", "left_top_y", "left_top_z", "right_bottom_x", "right_bottom_y", "right_bottom_z",
                 "center_x", "center_y", "center_z", "population", "guards", "guard_rate",
-                "village_id", "resident_count", "beds", "buildings", "reputation",
+                "village_id", "resident_count", "beds", "buildings", "reputation", "has_range",
             ];
             Assert.Equal(expected, header);
         }
@@ -77,6 +77,21 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal("5", row["beds"]);
             Assert.Equal("3", row["buildings"]);
             Assert.Equal("12", row["reputation"]);
+            Assert.Equal("True", row["has_range"]);
+        }
+
+        [Fact]
+        public void Constructor_NoRange_WritesHasRangeFalse()
+        {
+            // 範囲が無い村は座標が 0 なので、has_range の列で見分ける
+            string path = _temp.Combine("villages.csv");
+
+            CommonLib.WriteCsv(path, new List<VillageInfo> { new VillageInfo(new fNbt.NbtCompound()) }, new VillageInfoMap(Player));
+
+            string[] lines = File.ReadAllLines(path);
+            var row = lines[0].Split(',').Zip(lines[1].Split(',')).ToDictionary(p => p.First, p => p.Second);
+            Assert.Equal("False", row["has_range"]);
+            Assert.Equal("0", row["center_x"]);
         }
 
         [Fact]
