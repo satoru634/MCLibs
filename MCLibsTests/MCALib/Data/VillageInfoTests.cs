@@ -34,6 +34,7 @@ namespace MCLibsTests.MCALib.Data
 
             Assert.Equal(VillageInfo.NoVillageId, info.VillageId);
             Assert.Equal("", info.VillageName);
+            Assert.True(info.HasRange);
             Assert.Equal(0, info.Population);
             Assert.Equal("0.00%", info.GuardRate);
             Assert.Equal(0, info.ResidentCount);
@@ -67,10 +68,31 @@ namespace MCLibsTests.MCALib.Data
         {
             var info = new VillageInfo(CreateVillage());
 
+            Assert.True(info.HasRange);
             // pos0 の最小値（0,60,-5）と pos1 の最大値（30,70,10）に、32 ブロックの余白を足す
             Assert.Equal((-32, 28, -37), (info.LeftTop.X, info.LeftTop.Y, info.LeftTop.Z));
             Assert.Equal((62, 102, 42), (info.RightBottom.X, info.RightBottom.Y, info.RightBottom.Z));
             Assert.Equal((15, 65, 2), (info.Center.X, info.Center.Y, info.Center.Z));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Constructor_Nbt_NoBuildings_HasNoRange(bool emptyList)
+        {
+            // 建物が無い（buildings が無い・空）ときは範囲を決められないので、範囲なしにして座標は 0 にする
+            var village = TestMCA.CreateVillageNbt(1, "Alpha", []);
+            if (!emptyList)
+            {
+                village.Remove("buildings");
+            }
+
+            var info = new VillageInfo(village);
+
+            Assert.False(info.HasRange);
+            Assert.Equal((0, 0, 0), (info.LeftTop.X, info.LeftTop.Y, info.LeftTop.Z));
+            Assert.Equal((0, 0, 0), (info.RightBottom.X, info.RightBottom.Y, info.RightBottom.Z));
+            Assert.Equal((0, 0, 0), (info.Center.X, info.Center.Y, info.Center.Z));
         }
 
         [Fact]

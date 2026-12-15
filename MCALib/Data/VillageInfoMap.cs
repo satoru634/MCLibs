@@ -47,6 +47,7 @@ namespace MCALib.Data
             Map(m => m.Beds).Index(15).Name("beds");
             Map().Index(16).Name("buildings").Convert((ConvertToStringArgs<object> args) => ((VillageInfo)args.Value).GetTotalBuildings().ToString());
             Map().Index(17).Name("reputation").Convert((ConvertToStringArgs<object> args) => ((VillageInfo)args.Value).GetReputation(playerUUID).ToString());
+            Map(m => m.HasRange).Index(18).Name("has_range");
         }
     }
 }

@@ -39,6 +39,15 @@ namespace MCALib.Data
         public string VillageName { get; set; }
 
         /// <summary>
+        /// 村の範囲（<see cref="LeftTop"/>・<see cref="RightBottom"/>・<see cref="Center"/>）があるか
+        /// </summary>
+        /// <remarks>
+        /// 建物が1つも無い村（<c>buildings</c> が無い・空）は範囲が決まらないので false にし、座標はすべて (0, 0, 0) にする。
+        /// 範囲が無い村は、範囲による村の検索や村人の選択の対象にしない。手で作った村（既定のコンストラクタ）は true。
+        /// </remarks>
+        public bool HasRange { get; set; }
+
+        /// <summary>
         /// 村の左上の座標
         /// </summary>
         public Point3D LeftTop { get; set; }
@@ -100,6 +109,7 @@ namespace MCALib.Data
         {
             VillageId = NoVillageId;
             VillageName = "";
+            HasRange = true;
             LeftTop = new Point3D();
             RightBottom = new Point3D();
             Center = new Point3D();
@@ -184,13 +194,24 @@ namespace MCALib.Data
         /// </summary>
         /// <remarks>
         /// 全建物の <c>pos0*</c> の最小値から <c>pos1*</c> の最大値までを取り、外側に <see cref="RangeMargin"/> の余白を足す。
+        /// 建物が無いときは範囲なし（<see cref="HasRange"/> が false、座標は (0, 0, 0)）にする。
         /// </remarks>
         /// <param name="buildings">建物のリスト（無いときは null）</param>
         private void SetRange(NbtList? buildings)
         {
+            if ((buildings == null) || (buildings.Count == 0))
+            {
+                HasRange = false;
+                LeftTop = new Point3D();
+                RightBottom = new Point3D();
+                Center = new Point3D();
+                return;
+            }
+
+            HasRange = true;
             LeftTop = new Point3D(int.MaxValue, int.MaxValue, int.MaxValue);
             RightBottom = new Point3D(int.MinValue, int.MinValue, int.MinValue);
-            foreach (NbtTag building in buildings ?? new NbtList())
+            foreach (NbtTag building in buildings)
             {
                 LeftTop.Min(NbtValueReader.GetInt(building, "pos0X"), NbtValueReader.GetInt(building, "pos0Y"), NbtValueReader.GetInt(building, "pos0Z"));
                 RightBottom.Max(NbtValueReader.GetInt(building, "pos1X"), NbtValueReader.GetInt(building, "pos1Y"), NbtValueReader.GetInt(building, "pos1Z"));
