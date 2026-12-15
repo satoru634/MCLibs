@@ -86,11 +86,19 @@ namespace MCALib.Data
         /// <summary>
         /// 住んでいる村の ID（HomeVillage。どの村にも属していない場合は <see cref="CommonDefine.NoVillageId"/>）
         /// </summary>
+        /// <remarks>
+        /// 村人自身が持っている値をそのまま使う。村の住民リスト（mca_villages.dat の residentNames）から求めた
+        /// <see cref="ResidenceVillageName"/> とは出どころが違うので、セーブデータの中で両者が食い違っていれば、ここも食い違う。
+        /// </remarks>
         public int VillageId { get; set; }
 
         /// <summary>
         /// 住んでいる村の名前
         /// </summary>
+        /// <remarks>
+        /// VillagerInfoGenerator は、村の住民リスト（mca_villages.dat の residentNames）から設定する（住民でなければ "-"）。
+        /// 村ごとの住民の選択（SelectVillagers）と同じ出どころで、<see cref="VillageId"/>（村人自身の HomeVillage）とは別に求める。
+        /// </remarks>
         public string ResidenceVillageName { get; set; }
 
         /// <summary>
