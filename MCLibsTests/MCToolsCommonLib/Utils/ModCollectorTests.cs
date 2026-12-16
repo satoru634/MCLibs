@@ -88,6 +88,43 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             Assert.Equal("", collector.GetModPath("minecraft"));
         }
 
+        // ── GetModVersion ─────────────────────────────────────────────────────
+
+        [Fact]
+        public void GetModVersion_KnownNameSpace_ReturnsVersionInModsToml()
+        {
+            TestZip.Create(_temp.Combine("mods", "mca.jar"), zip =>
+            {
+                zip.AddText("META-INF/mods.toml", """
+                    modLoader="javafml"
+                    [[mods]]
+                    modId="mca"
+                    version="7.6.12+1.20.1"
+                    """);
+            });
+            using var collector = new ModCollector(_temp.Combine("mods"), "en_us");
+
+            Assert.Equal("7.6.12+1.20.1", collector.GetModVersion("mca"));
+        }
+
+        [Fact]
+        public void GetModVersion_WithoutVersion_ReturnsEmpty()
+        {
+            CreateModJar("mod_a.jar", "moda");
+            using var collector = new ModCollector(_temp.Combine("mods"), "en_us");
+
+            Assert.Equal("", collector.GetModVersion("moda"));
+        }
+
+        [Fact]
+        public void GetModVersion_UnknownNameSpace_ReturnsEmpty()
+        {
+            CreateModJar("mod_a.jar", "moda");
+            using var collector = new ModCollector(_temp.Combine("mods"), "en_us");
+
+            Assert.Equal("", collector.GetModVersion("unknown"));
+        }
+
         // ── Dispose ───────────────────────────────────────────────────────────
 
         [Fact]

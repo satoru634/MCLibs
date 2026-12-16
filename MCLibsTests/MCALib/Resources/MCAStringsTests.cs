@@ -155,6 +155,21 @@ namespace MCLibsTests.MCALib.Resources
             Assert.Equal(expected, MCAStrings.IsKnownProfession(professionId));
         }
 
+        // ── GetMinecraftLanguageCode ─────────────────────────────────────────
+
+        [Theory]
+        [InlineData(null, "ja_jp")]
+        [InlineData("ja", "ja_jp")]
+        [InlineData("en", "en_us")]
+        [InlineData("en-US", "en_us")]
+        [InlineData("fr", "ja_jp")]
+        public void GetMinecraftLanguageCode_ReturnsCodeForCulture(string? culture, string expected)
+        {
+            using var scope = new MCAStringsCultureScope(culture);
+
+            Assert.Equal(expected, MCAStrings.GetMinecraftLanguageCode());
+        }
+
         // ── GetGenderName ────────────────────────────────────────────────────
 
         [Theory]

@@ -109,6 +109,22 @@ namespace MCToolsCommonLib.Utils
         }
 
         /// <summary>
+        /// 指定された名前空間の MOD のバージョンを取得する（jar の META-INF/mods.toml の version）
+        /// </summary>
+        /// <param name="nameSpace">名前空間</param>
+        /// <returns>バージョン（例: 7.6.12+1.20.1）。MOD が無い・バージョンが読めないときは空文字</returns>
+        public string GetModVersion(string nameSpace)
+        {
+            string modPath = GetModPath(nameSpace);
+            if (modPath == "")
+            {
+                return "";
+            }
+
+            return new JarLoader(modPath, _languageCode).GetModVersion();
+        }
+
+        /// <summary>
         /// MODのリストを取得
         /// </summary>
         private void GetModList()

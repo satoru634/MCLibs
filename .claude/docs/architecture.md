@@ -27,9 +27,9 @@ MCLibs.sln
 | | `IItemStackReader`、`TagItemStackReader`、`ItemStackReaders` | アイテムの NBT を `ItemStackInfo` にする読み取り。形式は Minecraft のバージョンで変わるので、`ItemStackReaders.ForMinecraftVersion` で選ぶ。今は 1.20.4 までの形式（`id`・`Count`・`tag`）の `TagItemStackReader` だけ。空のスロット（`{}`・空気・個数 0 以下）は null |
 | | `JsonTextComponent` | Minecraft の JSON テキスト（アイテムの名前など）を、装飾を除いた文字列にする |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
-| `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス |
+| `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
 | | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得 |
-| | `ModCollector`、`ResourcePackInfo` | MOD jar・リソースパックの収集と検索 |
+| | `ModCollector`、`ResourcePackInfo` | MOD jar・リソースパックの収集と検索。`ModCollector.GetModVersion(名前空間)` で MOD のバージョンを返す |
 | | `ConvertJsonValue` | JSON 値（`object`）を int/double/string に変換 |
 
 ### MCModelRenderer
@@ -54,14 +54,16 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `VillagerEquipment` | 村人の装備（メインハンド・オフハンド・頭・胴・脚・足の `ItemStackInfo?`）。`HandItems` は [メイン, オフ]、`ArmorItems` は [足, 脚, 胴, 頭] の順に読む |
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
+| | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版 |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
 | | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`）は末尾にある。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range` を足した |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
 | | `VillagerSkinGenerator` | 村人の遺伝子・髪・服などの情報から 64x64 のスキン画像を合成する。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
+| | `McaNameResolver` | MCA の ID を表示名にする（性格・特性・気分の段階・建物の種類は MCA の jar の言語ファイルから、職業は `MCAStrings` から）。言語は `MCAStrings.Culture` で呼び出すたびに決める。「表示名の解決」の節 |
 | `Utils/Format/` | `McaFormatDetector` | 村人の NBT から形式（`McaDataFormat`）を判定する（村人1人ごと） |
 | | `McaEntityNormalizer`、`McaNormalizationResult` | A・B 形式の村人の NBT を C 形式に変換する（MCA 7.7.x の `McaDataFixers.update`・`PersonalityAndTraitsFix` の移植）。元の NBT はコピーしてから変換し、変換後の NBT・元の形式・変換前の性格の名前を返す（「MCA のデータの形式の変換」の節） |
-| `Resources/` | `MCAStrings`、`Strings.resx`（日本語・既定）、`Strings.en.resx`（英語） | MCALib が作る表示文言（職業・性別・年齢の段階の名前、進捗、エラー）。言語は `MCAStrings.Culture` で指定し、未指定（null）なら日本語。職業名のキーは `Profession_<職業 ID>`。英語はサテライトアセンブリにせず本体に埋め込む（[quirks.md](quirks.md)） |
+| `Resources/` | `MCAStrings`、`Strings.resx`（日本語・既定）、`Strings.en.resx`（英語） | MCALib が作る表示文言（職業・性別・年齢の段階の名前、性格が決め直される村人の表示・気分の書式、進捗、エラー）。言語は `MCAStrings.Culture` で指定し、未指定（null）なら日本語。職業名のキーは `Profession_<職業 ID>`。英語はサテライトアセンブリにせず本体に埋め込む（[quirks.md](quirks.md)） |
 
 ## MCA 村・村人情報の読み込みの流れ（`VillagerInfoGenerator`）
 
@@ -108,6 +110,21 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
    - 髪の色：`HairColor` が無いときだけ、`hair_color_*`（float 3つ）から ARGB の int を作ります（3つとも 0 以下なら `0xFF000000`＝染めていない）。
    - 最後に `MCADataVersion` を 1 にします。旧来の入れ子の形式（`MCAData` の compound）は、中身を変換して直下に移します。
    - 結果の `SourcePersonalityName` は変換前の性格の名前（`witty` など）で、性格の表示名を jar のバージョンに合わせて引くために使います。
+
+## 表示名の解決（`McaNameResolver`）
+
+1. **初期化**
+   - `McaNameResolver(gameDirectory)` は `<gameDirectory>/mods` から `ModCollector` で名前空間 `mca` の jar を探します。`FromModJar(path)` は jar を直接指定します。jar が無くても例外にせず、名前は ID のままになります（`HasModJar` が false）。
+   - jar の `mods.toml` の `version` を `McaModVersion` にします（読めなければ `ModVersion` は null）。
+2. **言語キー**
+   - 言語は `MCAStrings.GetMinecraftLanguageCode()`（英語なら `en_us`、それ以外は `ja_jp`）で、呼び出すたびに決めます。表示言語を変えると、次に引いた名前から変わります。
+   - 言語キーの後ろの部分は `ToLanguageKeySuffix`（名前空間が `mca` ならパスだけ、それ以外は `<名前空間>.<パス>` で `/` は `.`）で作ります。
+   - 性格 `personality.<接尾辞>`、特性 `trait.<接尾辞>`、気分 `mood.<段階名>`、建物 `buildingType.<種類>` です。見つからなければ ID（気分は段階名、建物は種類）を返します。
+3. **性格**（`GetPersonalityName(personalityId, sourceName)`）
+   - 古い jar（`ModVersion` が `V1DataFormat` より前、または不明）は、変換前の名前（`MCAVillagerInfo.PersonalitySourceName`）→ 変換後の ID の順に引きます。新しい jar は逆の順です。
+   - 新しい jar で性格が `mca:unassigned` なら、ゲームに読み込まれたときに性格が決め直されるので、「不明（次に読み込まれたときに決まる）」（`Personality_PendingRandom`）を返します。
+4. **気分**：`GetMoodLevel` は MCA の `MoodGroup.getLevel` と同じ `clamp((気分 + 15) × 7 ÷ 30, 0, 6)` です。`GetMoodText` は「幸せ（8）」の形（`Mood_Format`）です。
+5. **職業**：`GetProfessionName` は `MCAStrings.GetProfessionName` で引き、知らない ID は「未知の職業(<ID>)」（`Profession_UnknownWithId`）にします。
 
 ## MCA 村人のスキン生成の流れ（`VillagerSkinGenerator`）
 

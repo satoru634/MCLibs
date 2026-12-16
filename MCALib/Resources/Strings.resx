@@ -116,6 +116,11 @@
   <data name="AgeState_Teen" xml:space="preserve"><value>思春期</value></data>
   <data name="AgeState_Adult" xml:space="preserve"><value>大人</value></data>
 
+  <!-- 表示名の解決（McaNameResolver） -->
+  <data name="Personality_PendingRandom" xml:space="preserve"><value>不明（次に読み込まれたときに決まる）</value></data>
+  <data name="Profession_UnknownWithId" xml:space="preserve"><value>未知の職業({0})</value></data>
+  <data name="Mood_Format" xml:space="preserve"><value>{0}（{1}）</value></data>
+
   <!-- 進捗 -->
   <data name="Progress_CheckChunk" xml:space="preserve"><value>チャンクを確認中... {0} / {1} ({2})</value></data>
   <data name="Progress_Canceled" xml:space="preserve"><value>処理をキャンセルしました。</value></data>
