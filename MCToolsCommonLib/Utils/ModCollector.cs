@@ -112,7 +112,7 @@ namespace MCToolsCommonLib.Utils
         /// 指定された名前空間の MOD のバージョンを取得する（jar の META-INF/mods.toml の version）
         /// </summary>
         /// <param name="nameSpace">名前空間</param>
-        /// <returns>バージョン（例: 7.6.12+1.20.1）。MOD が無い・バージョンが読めないときは空文字</returns>
+        /// <returns>バージョン（例: 7.6.12+1.20.1）。MOD が無い・jar が開けない・バージョンが読めないときは空文字</returns>
         public string GetModVersion(string nameSpace)
         {
             string modPath = GetModPath(nameSpace);
@@ -121,7 +121,16 @@ namespace MCToolsCommonLib.Utils
                 return "";
             }
 
-            return new JarLoader(modPath, _languageCode).GetModVersion();
+            try
+            {
+                return new JarLoader(modPath, _languageCode).GetModVersion();
+            }
+            catch (Exception)
+            {
+                // JarLoader のコンストラクタは名前空間を読むために mods.toml を解析するので、jar が壊れていると例外になる。
+                // 例外の型（zip・TOML の読み込み）は決まっていないため、すべてバージョンなしとして扱う
+                return "";
+            }
         }
 
         /// <summary>

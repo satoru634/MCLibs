@@ -141,6 +141,41 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Null(resolver.ModVersion);
         }
 
+        [Fact]
+        public void FromModJar_NotZipFile_HasNoModJar()
+        {
+            string path = _temp.WriteText("not a zip", "broken.jar");
+
+            var resolver = McaNameResolver.FromModJar(path);
+
+            Assert.False(resolver.HasModJar);
+            Assert.Equal("mca:albinism", resolver.GetTraitName("mca:albinism"));
+        }
+
+        [Fact]
+        public void FromModJar_InvalidModsToml_HasNoModJar()
+        {
+            string path = TestZip.Create(_temp.Combine("invalid_toml.jar"), zip =>
+                zip.AddText("META-INF/mods.toml", "[[mods]\nmodId = = \"mca\""));
+
+            var resolver = McaNameResolver.FromModJar(path);
+
+            Assert.False(resolver.HasModJar);
+            Assert.Null(resolver.ModVersion);
+        }
+
+        [Fact]
+        public void Constructor_BrokenJarInMods_HasNoModJarWithoutException()
+        {
+            CreateModJar("7.6.12+1.20.1");
+            File.WriteAllText(Path.Combine(GameDirectory, "mods", "broken.jar"), "not a zip");
+
+            var resolver = new McaNameResolver(GameDirectory);
+
+            Assert.False(resolver.HasModJar);
+            Assert.Equal("mca:albinism", resolver.GetTraitName("mca:albinism"));
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("invalid")]
