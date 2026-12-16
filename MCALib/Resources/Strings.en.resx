@@ -116,6 +116,11 @@
   <data name="AgeState_Teen" xml:space="preserve"><value>Teen</value></data>
   <data name="AgeState_Adult" xml:space="preserve"><value>Adult</value></data>
 
+  <!-- 表示名の解決（McaNameResolver） -->
+  <data name="Personality_PendingRandom" xml:space="preserve"><value>Unknown (decided when next loaded)</value></data>
+  <data name="Profession_UnknownWithId" xml:space="preserve"><value>Unknown profession ({0})</value></data>
+  <data name="Mood_Format" xml:space="preserve"><value>{0} ({1})</value></data>
+
   <!-- 進捗 -->
   <data name="Progress_CheckChunk" xml:space="preserve"><value>Checking chunks... {0} / {1} ({2})</value></data>
   <data name="Progress_Canceled" xml:space="preserve"><value>Canceled.</value></data>

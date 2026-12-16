@@ -50,6 +50,18 @@ namespace MCALib.Resources
         private static bool IsEnglish => Culture?.TwoLetterISOLanguageName == "en";
 
         /// <summary>
+        /// 現在の表示言語に合う、Minecraft の言語ファイルの言語コードを返す（英語なら en_us、それ以外は ja_jp）。
+        /// </summary>
+        /// <remarks>
+        /// jar の言語ファイルから名前を引くとき（<see cref="Utils.McaNameResolver"/>）に使う。表示言語の判定は文言と同じ。
+        /// </remarks>
+        /// <returns>言語コード</returns>
+        public static string GetMinecraftLanguageCode()
+        {
+            return IsEnglish ? "en_us" : "ja_jp";
+        }
+
+        /// <summary>
         /// 指定したキーの文言を現在の表示言語で探す。英語に無いキーは日本語で探す。
         /// </summary>
         /// <param name="key">リソースのキー</param>
