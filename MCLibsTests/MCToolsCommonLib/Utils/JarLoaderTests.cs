@@ -327,6 +327,55 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             Assert.Equal("A", loader.GetTranslation("a", "ja_jp"));
         }
 
+        /// <summary>
+        /// jar の中のエントリの圧縮データの先頭を、Deflate として読めない値（予約済みのブロック形式）に書き換える。
+        /// </summary>
+        private static void CorruptEntryData(string jarPath, string entryName)
+        {
+            byte[] bytes = File.ReadAllBytes(jarPath);
+            byte[] name = System.Text.Encoding.UTF8.GetBytes(entryName);
+
+            // 最初に現れる名前はローカルファイルヘッダー（30 バイトの固定部分の後ろ）のもの。圧縮データは名前と拡張フィールドの後ろから始まる
+            int nameIndex = bytes.AsSpan().IndexOf(name);
+            Assert.True(nameIndex >= 30);
+            int headerIndex = nameIndex - 30;
+            Assert.Equal(8, BitConverter.ToUInt16(bytes, headerIndex + 8));
+            int extraLength = BitConverter.ToUInt16(bytes, headerIndex + 28);
+            bytes[nameIndex + name.Length + extraLength] = 0xFF;
+            File.WriteAllBytes(jarPath, bytes);
+        }
+
+        [Fact]
+        public void GetTranslation_CorruptedCompressedFile_SkipsOnlyThatFile()
+        {
+            string modJar = CreateLangModJar(zip =>
+            {
+                zip.AddText("assets/examplemod/lang/en_us.json", """{ "own": "Own" }""");
+                zip.AddText("assets/aaa/lang/en_us.json", """{ "broken": "Broken", "padding": "0123456789012345678901234567890123456789" }""");
+                zip.AddText("assets/zzz/lang/en_us.json", """{ "z": "Z" }""");
+            });
+            CorruptEntryData(modJar, "assets/aaa/lang/en_us.json");
+            var loader = new JarLoader(modJar, "en_us");
+
+            Assert.Equal("Own", loader.GetTranslation("own"));
+            Assert.Null(loader.GetTranslation("broken"));
+            Assert.Equal("Z", loader.GetTranslation("z"));
+        }
+
+        [Fact]
+        public void GetTranslation_CorruptedSelectedLanguage_FallsBackToEnglish()
+        {
+            string modJar = CreateLangModJar(zip =>
+            {
+                zip.AddText("assets/examplemod/lang/ja_jp.json", """{ "a": "あ", "padding": "0123456789012345678901234567890123456789" }""");
+                zip.AddText("assets/examplemod/lang/en_us.json", """{ "a": "A" }""");
+            });
+            CorruptEntryData(modJar, "assets/examplemod/lang/ja_jp.json");
+            var loader = new JarLoader(modJar, "en_us");
+
+            Assert.Equal("A", loader.GetTranslation("a", "ja_jp"));
+        }
+
         [Fact]
         public void GetTranslation_NonStringValues_AreIgnored()
         {
