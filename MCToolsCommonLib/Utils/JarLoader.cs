@@ -518,13 +518,21 @@ namespace MCToolsCommonLib.Utils
                     .ToList();
                 foreach (ZipArchiveEntry entry in entries)
                 {
-                    using Stream stream = entry.Open();
-                    MergeTranslations(table, stream);
+                    try
+                    {
+                        using Stream stream = entry.Open();
+                        MergeTranslations(table, stream);
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException)
+                    {
+                        // 圧縮データが壊れているなどで読めないファイルは、そのファイルだけ無いものとして扱い、ほかのファイルは読み続ける。
+                        // MergeTranslations はファイルを読み終えてから表に足すので、途中まで読んだ値は表に残らない
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                // 読めない jar は言語ファイルが無いものとして扱う
+                // 開けない jar は言語ファイルが無いものとして扱う
             }
 
             return table;
