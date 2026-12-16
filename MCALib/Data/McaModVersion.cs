@@ -86,7 +86,9 @@ namespace MCALib.Data
         /// </summary>
         /// <remarks>
         /// 形は「&lt;メジャー&gt;[.&lt;マイナー&gt;[.&lt;パッチ&gt;]][-&lt;プレリリース&gt;][+&lt;ビルドメタデータ&gt;]」。
-        /// 省略したマイナー・パッチは 0 とする。数値の部分は 0 以上の整数、プレリリースはドット区切りの空でない識別子。
+        /// 省略したマイナー・パッチは 0 とする。数値の部分は 0 以上の整数。
+        /// プレリリースとビルドメタデータは、ドット区切りの空でない識別子（英数字と - だけ。SemVer と同じ）。
+        /// + や - の後ろが空のとき、+ が2つ以上あるときは失敗する。
         /// </remarks>
         /// <param name="text">バージョンの文字列（null・空なら失敗）</param>
         /// <param name="version">解析したバージョン（失敗したときは null）</param>
@@ -108,6 +110,10 @@ namespace MCALib.Data
             {
                 buildMetadata = core.Substring(plus + 1);
                 core = core.Substring(0, plus);
+                if (!AreValidIdentifiers(buildMetadata))
+                {
+                    return false;
+                }
             }
 
             // - 以降はプレリリース
@@ -115,12 +121,14 @@ namespace MCALib.Data
             int hyphen = core.IndexOf('-');
             if (hyphen >= 0)
             {
-                preRelease = core.Substring(hyphen + 1).Split('.');
+                string preReleaseText = core.Substring(hyphen + 1);
                 core = core.Substring(0, hyphen);
-                if (preRelease.Any(id => id == ""))
+                if (!AreValidIdentifiers(preReleaseText))
                 {
                     return false;
                 }
+
+                preRelease = preReleaseText.Split('.');
             }
 
             string[] numbers = core.Split('.');
@@ -141,6 +149,16 @@ namespace MCALib.Data
 
             version = new McaModVersion(parts[0], parts[1], parts[2], preRelease, buildMetadata, trimmed);
             return true;
+        }
+
+        /// <summary>
+        /// プレリリース・ビルドメタデータの識別子の並びが SemVer の形か確かめる。
+        /// </summary>
+        /// <param name="text">ドット区切りの識別子の並び（例: beta.1、1.20.1）</param>
+        /// <returns>空でない識別子（英数字と - だけ）がドットで区切られていれば true</returns>
+        static private bool AreValidIdentifiers(string text)
+        {
+            return text.Split('.').All(id => (id != "") && id.All(c => char.IsAsciiLetterOrDigit(c) || (c == '-')));
         }
 
         /// <summary>

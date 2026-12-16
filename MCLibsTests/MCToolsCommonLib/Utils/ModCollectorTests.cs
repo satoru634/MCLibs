@@ -1,3 +1,4 @@
+using System.IO;
 using MCLibsTests.Helpers;
 using MCToolsCommonLib.Utils;
 
@@ -112,6 +113,16 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
         {
             CreateModJar("mod_a.jar", "moda");
             using var collector = new ModCollector(_temp.Combine("mods"), "en_us");
+
+            Assert.Equal("", collector.GetModVersion("moda"));
+        }
+
+        [Fact]
+        public void GetModVersion_JarBrokenAfterCollecting_ReturnsEmpty()
+        {
+            string modA = CreateModJar("mod_a.jar", "moda");
+            using var collector = new ModCollector(_temp.Combine("mods"), "en_us");
+            File.WriteAllText(modA, "not a zip");
 
             Assert.Equal("", collector.GetModVersion("moda"));
         }

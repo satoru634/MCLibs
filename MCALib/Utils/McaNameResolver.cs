@@ -57,6 +57,9 @@ namespace MCALib.Utils
         /// <summary>
         /// ゲームディレクトリの mods フォルダから MCA の jar を探して作る。
         /// </summary>
+        /// <remarks>
+        /// MCA の jar が無い・mods フォルダの jar が読めないときも例外にせず、jar が無いもの（名前は ID のまま）とする。
+        /// </remarks>
         /// <param name="gameDirectory">ゲームディレクトリ（mods フォルダがある場所）</param>
         public McaNameResolver(string gameDirectory)
             : this(OpenModJar(FindModJarPath(gameDirectory)))
@@ -87,18 +90,27 @@ namespace MCALib.Utils
         /// mods フォルダから MCA の jar のパスを探す。
         /// </summary>
         /// <param name="gameDirectory">ゲームディレクトリ</param>
-        /// <returns>jar のパス。無ければ空文字</returns>
+        /// <returns>jar のパス。無い・mods フォルダの jar が読めないときは空文字</returns>
         static private string FindModJarPath(string gameDirectory)
         {
-            using var modCollector = new ModCollector(Path.Combine(gameDirectory, "mods"), JarLoader.DefaultTranslationLanguage);
-            return modCollector.GetModPath(ModNameSpace);
+            try
+            {
+                using var modCollector = new ModCollector(Path.Combine(gameDirectory, "mods"), JarLoader.DefaultTranslationLanguage);
+                return modCollector.GetModPath(ModNameSpace);
+            }
+            catch (Exception)
+            {
+                // ModCollector は mods フォルダのすべての jar の mods.toml を読むので、壊れた jar・名前空間が重なる jar があると例外になる。
+                // 名前の解決は表示だけに使うので、jar が無いもの（ID のまま表示）として扱う
+                return "";
+            }
         }
 
         /// <summary>
         /// jar を開く。
         /// </summary>
         /// <param name="modJarPath">jar のパス</param>
-        /// <returns>jar。パスが空・ファイルが無いときは null</returns>
+        /// <returns>jar。パスが空・ファイルが無い・jar が開けないときは null</returns>
         static private JarLoader? OpenModJar(string? modJarPath)
         {
             if (string.IsNullOrEmpty(modJarPath) || !File.Exists(modJarPath))
@@ -106,7 +118,15 @@ namespace MCALib.Utils
                 return null;
             }
 
-            return new JarLoader(modJarPath, JarLoader.DefaultTranslationLanguage);
+            try
+            {
+                return new JarLoader(modJarPath, JarLoader.DefaultTranslationLanguage);
+            }
+            catch (Exception)
+            {
+                // JarLoader のコンストラクタは mods.toml を解析するので、壊れた jar は例外になる（型は決まっていない）。jar が無いものとして扱う
+                return null;
+            }
         }
 
         /// <summary>

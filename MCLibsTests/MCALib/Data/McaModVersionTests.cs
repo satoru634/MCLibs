@@ -63,10 +63,29 @@ namespace MCLibsTests.MCALib.Data
         [InlineData("${file.jarVersion}")]
         [InlineData("99999999999.0.0")]
         [InlineData("７.6.12")]
+        [InlineData("7.7.0+")]
+        [InlineData("7.7.0+1+2")]
+        [InlineData("7.7.0+1..20")]
+        [InlineData("7.7.0+1.20.1.")]
+        [InlineData("7.7.0+1 20")]
+        [InlineData("7.7.0+1_20")]
+        [InlineData("7.7.0-beta_1")]
+        [InlineData("7.7.0-be ta.1")]
+        [InlineData("7.7.0-beta.")]
+        [InlineData("7.7.0-+1.20.1")]
         public void TryParse_InvalidText_ReturnsFalse(string? text)
         {
             Assert.False(McaModVersion.TryParse(text, out McaModVersion? version));
             Assert.Null(version);
+        }
+
+        [Fact]
+        public void TryParse_HyphenInIdentifiers_IsAllowed()
+        {
+            Assert.True(McaModVersion.TryParse("7.7.0-rc-1.2+1.20.1-forge", out McaModVersion? version));
+
+            Assert.Equal(new[] { "rc-1", "2" }, version.PreRelease);
+            Assert.Equal("1.20.1-forge", version.BuildMetadata);
         }
 
         [Fact]

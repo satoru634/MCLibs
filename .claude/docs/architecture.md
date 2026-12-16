@@ -54,7 +54,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `VillagerEquipment` | 村人の装備（メインハンド・オフハンド・頭・胴・脚・足の `ItemStackInfo?`）。`HandItems` は [メイン, オフ]、`ArmorItems` は [足, 脚, 胴, 頭] の順に読む |
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
-| | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版 |
+| | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前。プレリリース・ビルドメタデータは英数字と `-` の空でない識別子だけを受け付ける）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版 |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
 | | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`）は末尾にある。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range` を足した |
@@ -114,7 +114,7 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 ## 表示名の解決（`McaNameResolver`）
 
 1. **初期化**
-   - `McaNameResolver(gameDirectory)` は `<gameDirectory>/mods` から `ModCollector` で名前空間 `mca` の jar を探します。`FromModJar(path)` は jar を直接指定します。jar が無くても例外にせず、名前は ID のままになります（`HasModJar` が false）。
+   - `McaNameResolver(gameDirectory)` は `<gameDirectory>/mods` から `ModCollector` で名前空間 `mca` の jar を探します。`FromModJar(path)` は jar を直接指定します。jar が無いときも、jar が開けない（mods フォルダに壊れた jar・名前空間が重なる jar がある、`mods.toml` が壊れている）ときも例外にせず、名前は ID のままになります（`HasModJar` が false）。
    - jar の `mods.toml` の `version` を `McaModVersion` にします（読めなければ `ModVersion` は null）。
 2. **言語キー**
    - 言語は `MCAStrings.GetMinecraftLanguageCode()`（英語なら `en_us`、それ以外は `ja_jp`）で、呼び出すたびに決めます。表示言語を変えると、次に引いた名前から変わります。
