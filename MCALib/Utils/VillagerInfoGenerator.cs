@@ -409,22 +409,103 @@ namespace MCALib.Utils
         /// <summary>
         /// 対象村人のスキン出力
         /// </summary>
+        /// <remarks>
+        /// 村は名前で探す（同じ名前の村があるときは最初の村）。同じ名前の村を見分けるときは、<see cref="VillageInfo"/> を受け取るオーバーロードを使う。
+        /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="villageName">村の名前</param>
         public void OutputSkin(string outputBasePath, string villageName)
         {
+            OutputSkinTo(Path.Combine(outputBasePath, villageName, "skins"), FindVillage(villageName));
+            return;
+        }
+
+        /// <summary>
+        /// 対象村人のスキン出力（村を指定する）
+        /// </summary>
+        /// <remarks>
+        /// 出力先は <c>&lt;outputBasePath&gt;/&lt;GetOutputFolderName(village)&gt;/skins</c>。
+        /// </remarks>
+        /// <param name="outputBasePath">出力先のベースパス</param>
+        /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
+        public void OutputSkin(string outputBasePath, VillageInfo village)
+        {
+            OutputSkinTo(Path.Combine(outputBasePath, GetOutputFolderName(village), "skins"), village);
+            return;
+        }
+
+        /// <summary>
+        /// 村人リストをCSV形式で出力する
+        /// </summary>
+        /// <remarks>
+        /// 村は名前で探す（同じ名前の村があるときは最初の村）。同じ名前の村を見分けるときは、<see cref="VillageInfo"/> を受け取るオーバーロードを使う。
+        /// </remarks>
+        /// <param name="outputBasePath">出力先のベースパス</param>
+        /// <param name="villageName">村の名前</param>
+        public void OutputVillagerListCSV(string outputBasePath, string villageName)
+        {
+            OutputVillagerListCSVTo(Path.Combine(outputBasePath, villageName), FindVillage(villageName));
+            return;
+        }
+
+        /// <summary>
+        /// 村人リストをCSV形式で出力する（村を指定する）
+        /// </summary>
+        /// <remarks>
+        /// 出力先は <c>&lt;outputBasePath&gt;/&lt;GetOutputFolderName(village)&gt;/all_villagers.csv</c>。
+        /// </remarks>
+        /// <param name="outputBasePath">出力先のベースパス</param>
+        /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
+        public void OutputVillagerListCSV(string outputBasePath, VillageInfo village)
+        {
+            OutputVillagerListCSVTo(Path.Combine(outputBasePath, GetOutputFolderName(village)), village);
+            return;
+        }
+
+        /// <summary>
+        /// 村ごとの出力先のフォルダ名を返す
+        /// </summary>
+        /// <remarks>
+        /// 通常は村の名前。<see cref="VillageList"/> に同じ名前の村がほかにあるときは、フォルダが重ならないよう後ろに区別を付ける。
+        /// <list type="bullet">
+        /// <item>村 ID が同じ名前の村の中で重ならなければ <c>&lt;名前&gt;_&lt;村 ID&gt;</c></item>
+        /// <item>重なる（または村 ID が無い）ときは、<see cref="VillageList"/> での位置（0 始まり）を使って <c>&lt;名前&gt;_index&lt;位置&gt;</c></item>
+        /// </list>
+        /// </remarks>
+        /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
+        /// <returns>フォルダ名</returns>
+        public string GetOutputFolderName(VillageInfo village)
+        {
+            string name = village.VillageName;
+            List<VillageInfo> sameName = VillageList.Where(v => v.VillageName == name).ToList();
+            if (!sameName.Any(v => !ReferenceEquals(v, village)))
+            {
+                return name;
+            }
+
+            if ((village.VillageId != VillageInfo.NoVillageId) && (sameName.Count(v => v.VillageId == village.VillageId) == 1))
+            {
+                return $"{name}_{village.VillageId}";
+            }
+
+            return $"{name}_index{VillageList.FindIndex(v => ReferenceEquals(v, village))}";
+        }
+
+        /// <summary>
+        /// 村の村人のスキンを、指定したフォルダに出力する
+        /// </summary>
+        /// <param name="outputDir">出力先のフォルダ（無ければ作る）</param>
+        /// <param name="village">村（null なら村人は無い）</param>
+        private void OutputSkinTo(string outputDir, VillageInfo? village)
+        {
             // 出力先のディレクトリを作成
-            string outputDir = Path.Combine(outputBasePath, villageName, "skins");
             if (!Directory.Exists(outputDir))
             {
                 Directory.CreateDirectory(outputDir);
             }
 
-            // 対象の村人情報を取得
-            List<MCAVillagerInfo> villagers = SelectVillagers(FindVillage(villageName));
-
             // 村人のスキンを出力
-            foreach (MCAVillagerInfo data in villagers)
+            foreach (MCAVillagerInfo data in SelectVillagers(village))
             {
                 _skinGenerator.OutputSkin(data, outputDir);
             }
@@ -433,24 +514,20 @@ namespace MCALib.Utils
         }
 
         /// <summary>
-        /// 村人リストをCSV形式で出力する
+        /// 村の村人の一覧を、指定したフォルダに CSV 形式で出力する
         /// </summary>
-        /// <param name="outputBasePath">出力先のベースパス</param>
-        /// <param name="villageName">村の名前</param>
-        public void OutputVillagerListCSV(string outputBasePath, string villageName)
+        /// <param name="outputDir">出力先のフォルダ（無ければ作る）</param>
+        /// <param name="village">村（null なら村人は無い）</param>
+        private void OutputVillagerListCSVTo(string outputDir, VillageInfo? village)
         {
             // 出力先のディレクトリを作成
-            string outputDir = Path.Combine(outputBasePath, villageName);
             if (!Directory.Exists(outputDir))
             {
                 Directory.CreateDirectory(outputDir);
             }
 
-            // 対象の村人情報を取得
-            List<MCAVillagerInfo> villagers = SelectVillagers(FindVillage(villageName));
-
             // 村人の情報をCSV形式で出力
-            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), villagers, new MCAVillagerInfoMap(_playerUUID));
+            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), SelectVillagers(village), new MCAVillagerInfoMap(_playerUUID));
             return;
         }
 

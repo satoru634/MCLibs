@@ -966,6 +966,145 @@ namespace MCLibsTests.MCALib.Utils
             Assert.True(File.Exists(Path.Combine(skinDir, $"{TestMCA.ToUUIDString(WandererUUID)}.png")));
         }
 
+        // ── 村を指定した出力・GetOutputFolderName ─────────────────────────────
+
+        /// <summary>
+        /// 指定した村の NBT で mca_villages.dat を作り、全エンティティ情報を生成した VillagerInfoGenerator を返す。
+        /// 住民（ResidentUUID）は (5,64,5)、WandererUUID は (500,64,500) にいる。
+        /// </summary>
+        private async Task<VillagerInfoGenerator> CreateGeneratedWithVillagesAsync(params fNbt.NbtCompound[] villages)
+        {
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID, "1.20.1");
+            TestMCA.CreateVillagesDat(SavePath, villages);
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "mca:guard"))),
+                (31, 31, 2, TestMCA.CreateEntityChunk(31, 31, TestMCA.CreateVillagerNbt(WandererUUID, (500, 64, 500), "minecraft:farmer"))));
+            var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            return generator;
+        }
+
+        /// <summary>
+        /// 同じ名前（"Same"）の村が2つあるワールドを作る。1つ目（村 ID firstId）の住民は ResidentUUID、2つ目（村 ID secondId）の住民は WandererUUID。
+        /// </summary>
+        private Task<VillagerInfoGenerator> CreateGeneratedDuplicateAsync(int firstId = 1, int secondId = 2)
+        {
+            return CreateGeneratedWithVillagesAsync(
+                TestMCA.CreateVillageNbt(firstId, "Same", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10))),
+                TestMCA.CreateVillageNbt(secondId, "Same", [TestMCA.ToUUIDString(WandererUUID)], ("house", (495, 60, 495), (505, 70, 505))));
+        }
+
+        [Fact]
+        public async Task GetOutputFolderName_UniqueName_ReturnsName()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            Assert.Equal("Alpha", generator.GetOutputFolderName(generator.VillageList[0]));
+        }
+
+        [Fact]
+        public async Task GetOutputFolderName_DuplicateNames_AppendsVillageId()
+        {
+            using var generator = await CreateGeneratedDuplicateAsync(5, 9);
+
+            Assert.Equal("Same_5", generator.GetOutputFolderName(generator.VillageList[0]));
+            Assert.Equal("Same_9", generator.GetOutputFolderName(generator.VillageList[1]));
+        }
+
+        [Fact]
+        public async Task GetOutputFolderName_DuplicateNamesWithSameId_AppendsIndex()
+        {
+            using var generator = await CreateGeneratedDuplicateAsync(7, 7);
+
+            Assert.Equal("Same_index0", generator.GetOutputFolderName(generator.VillageList[0]));
+            Assert.Equal("Same_index1", generator.GetOutputFolderName(generator.VillageList[1]));
+        }
+
+        [Fact]
+        public async Task GetOutputFolderName_DuplicateNamesWithoutId_AppendsIndex()
+        {
+            // 村 ID が無い（NoVillageId）村は、ID ではなく位置で分ける
+            var first = TestMCA.CreateVillageNbt(1, "Same", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10)));
+            first.Remove("id");
+            var second = TestMCA.CreateVillageNbt(2, "Same", [TestMCA.ToUUIDString(WandererUUID)], ("house", (495, 60, 495), (505, 70, 505)));
+            using var generator = await CreateGeneratedWithVillagesAsync(first, second);
+
+            Assert.Equal(VillageInfo.NoVillageId, generator.VillageList[0].VillageId);
+            Assert.Equal("Same_index0", generator.GetOutputFolderName(generator.VillageList[0]));
+            Assert.Equal("Same_2", generator.GetOutputFolderName(generator.VillageList[1]));
+        }
+
+        [Fact]
+        public async Task OutputVillagerListCSV_Village_UniqueName_WritesToNameFolder()
+        {
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = _temp.Combine("csv");
+
+            generator.OutputVillagerListCSV(outputPath, generator.VillageList[0]);
+
+            string[] lines = File.ReadAllLines(Path.Combine(outputPath, "Alpha", "all_villagers.csv"));
+            Assert.Equal(3, lines.Length);
+        }
+
+        [Fact]
+        public async Task OutputVillagerListCSV_DuplicateNames_WritesEachVillageToItsOwnFolder()
+        {
+            using var generator = await CreateGeneratedDuplicateAsync();
+            string outputPath = _temp.Combine("csv");
+
+            generator.OutputVillagerListCSV(outputPath, generator.VillageList[0]);
+            generator.OutputVillagerListCSV(outputPath, generator.VillageList[1]);
+
+            string first = File.ReadAllText(Path.Combine(outputPath, "Same_1", "all_villagers.csv"));
+            string second = File.ReadAllText(Path.Combine(outputPath, "Same_2", "all_villagers.csv"));
+            Assert.Contains(TestMCA.ToUUIDString(ResidentUUID), first);
+            Assert.DoesNotContain(TestMCA.ToUUIDString(WandererUUID), first);
+            Assert.Contains(TestMCA.ToUUIDString(WandererUUID), second);
+            Assert.DoesNotContain(TestMCA.ToUUIDString(ResidentUUID), second);
+            Assert.False(Directory.Exists(Path.Combine(outputPath, "Same")));
+        }
+
+        [Fact]
+        public async Task OutputVillagerListCSV_NameOfDuplicateVillages_WritesFirstVillage()
+        {
+            // 名前で指定する従来の出力は、同じ名前の最初の村を村の名前のフォルダに出力する（従来どおり）
+            using var generator = await CreateGeneratedDuplicateAsync();
+            string outputPath = _temp.Combine("csv");
+
+            generator.OutputVillagerListCSV(outputPath, "Same");
+
+            string csv = File.ReadAllText(Path.Combine(outputPath, "Same", "all_villagers.csv"));
+            Assert.Contains(TestMCA.ToUUIDString(ResidentUUID), csv);
+            Assert.DoesNotContain(TestMCA.ToUUIDString(WandererUUID), csv);
+        }
+
+        [Fact]
+        public async Task OutputSkin_Village_UniqueName_WritesToNameFolder()
+        {
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = _temp.Combine("skins");
+
+            generator.OutputSkin(outputPath, generator.VillageList[0]);
+
+            string skinDir = Path.Combine(outputPath, "Alpha", "skins");
+            Assert.True(File.Exists(Path.Combine(skinDir, $"{TestMCA.ToUUIDString(ResidentUUID)}.png")));
+            Assert.True(File.Exists(Path.Combine(skinDir, $"{TestMCA.ToUUIDString(WandererUUID)}.png")));
+        }
+
+        [Fact]
+        public async Task OutputSkin_DuplicateNames_WritesOnlyThatVillageToItsOwnFolder()
+        {
+            using var generator = await CreateGeneratedDuplicateAsync();
+            string outputPath = _temp.Combine("skins");
+
+            generator.OutputSkin(outputPath, generator.VillageList[1]);
+
+            string skinDir = Path.Combine(outputPath, "Same_2", "skins");
+            Assert.Equal([Path.Combine(skinDir, $"{TestMCA.ToUUIDString(WandererUUID)}.png")], Directory.GetFiles(skinDir));
+            Assert.False(Directory.Exists(Path.Combine(outputPath, "Same_1")));
+        }
+
         // ── Dispose ───────────────────────────────────────────────────────────
 
         [Fact]
