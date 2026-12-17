@@ -472,22 +472,61 @@ namespace MCALib.Utils
         /// 村ごとの出力先のフォルダ名を返す
         /// </summary>
         /// <remarks>
+        /// 村の名前はセーブデータの値なので、まずフォルダ名に使える形にする（<see cref="ToSafeFolderName"/>。
+        /// パスの区切り文字などを <c>_</c> にし、<c>..</c> などで出力先の外に出ないようにする）。以下の「名前」は変換後の名前のこと。
         /// <see cref="VillageList"/> のどの2つの村も、別のフォルダになるように決める。
         /// 名前は大文字・小文字を区別せずに比べる（Windows のファイルシステムでは同じフォルダになるため）。
         /// <list type="bullet">
-        /// <item>名前がほかの村と重ならない村は、村の名前</item>
+        /// <item>名前がほかの村と重ならない村は、その名前</item>
         /// <item>重なる村は、村 ID が同じ名前の村の中で重ならなければ <c>&lt;名前&gt;_&lt;村 ID&gt;</c></item>
         /// <item>村 ID が重なる・無いとき、または <c>&lt;名前&gt;_&lt;村 ID&gt;</c> がほかの村のフォルダ名と重なるときは、
         /// <see cref="VillageList"/> での位置（0 始まり）を使って <c>&lt;名前&gt;_index&lt;位置&gt;</c>（それも重なれば後ろに <c>_2</c>、<c>_3</c>… を付ける）</item>
         /// </list>
         /// 名前が重なる村は <see cref="VillageList"/> の順に決めるので、どの村を渡しても同じ結果になる。
         /// </remarks>
-        /// <param name="village">村（<see cref="VillageList"/> の要素。要素でないときは村の名前を返す）</param>
+        /// <param name="village">村（<see cref="VillageList"/> の要素。要素でないときは、変換後の村の名前を返す）</param>
         /// <returns>フォルダ名</returns>
         public string GetOutputFolderName(VillageInfo village)
         {
             int index = VillageList.FindIndex(v => ReferenceEquals(v, village));
-            return index >= 0 ? GetOutputFolderNames()[index] : village.VillageName;
+            return index >= 0 ? GetOutputFolderNames()[index] : ToSafeFolderName(village.VillageName);
+        }
+
+        /// <summary>
+        /// Windows のフォルダ名に使えない予約名（拡張子が付いていても予約名になる）
+        /// </summary>
+        private static readonly HashSet<string> ReservedFolderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        };
+
+        /// <summary>
+        /// 村の名前を、フォルダ名に使える形にする
+        /// </summary>
+        /// <remarks>
+        /// <list type="bullet">
+        /// <item>ファイル名に使えない文字（パスの区切り文字・<c>:</c>・<c>*</c>・<c>?</c>・制御文字など）は <c>_</c> にする</item>
+        /// <item>末尾の <c>.</c> と空白は取り除く（Windows では取り除かれて別の名前と同じフォルダになるため。<c>.</c>・<c>..</c> もこれで空になる）</item>
+        /// <item>空になったときは <c>_</c> にする</item>
+        /// <item>予約名（<c>CON</c>・<c>NUL</c>・<c>COM1</c> など。<c>nul.txt</c> のように拡張子が付いていても同じ）は、先頭に <c>_</c> を付ける</item>
+        /// </list>
+        /// </remarks>
+        /// <param name="name">村の名前</param>
+        /// <returns>フォルダ名</returns>
+        private static string ToSafeFolderName(string name)
+        {
+            char[] invalidChars = Path.GetInvalidFileNameChars();
+            string safe = new string(name.Select(c => invalidChars.Contains(c) ? '_' : c).ToArray()).TrimEnd('.', ' ');
+            if (safe.Length == 0)
+            {
+                return "_";
+            }
+
+            int dot = safe.IndexOf('.');
+            string baseName = dot >= 0 ? safe.Substring(0, dot) : safe;
+            return ReservedFolderNames.Contains(baseName.TrimEnd(' ')) ? $"_{safe}" : safe;
         }
 
         /// <summary>
@@ -497,14 +536,15 @@ namespace MCALib.Utils
         private string[] GetOutputFolderNames()
         {
             StringComparer comparer = StringComparer.OrdinalIgnoreCase;
-            Dictionary<string, int> nameCounts = VillageList.GroupBy(v => v.VillageName, comparer).ToDictionary(g => g.Key, g => g.Count(), comparer);
+            string[] names = VillageList.Select(v => ToSafeFolderName(v.VillageName)).ToArray();
+            Dictionary<string, int> nameCounts = names.GroupBy(name => name, comparer).ToDictionary(g => g.Key, g => g.Count(), comparer);
             string[] folders = new string[VillageList.Count];
             HashSet<string> used = new HashSet<string>(comparer);
 
-            // 名前がほかの村と重ならない村は、村の名前をそのまま使う（先に確保して、区別を付けた名前と重ならないようにする）
+            // 名前がほかの村と重ならない村は、その名前をそのまま使う（先に確保して、区別を付けた名前と重ならないようにする）
             for (int i = 0; i < VillageList.Count; i++)
             {
-                string name = VillageList[i].VillageName;
+                string name = names[i];
                 if (nameCounts[name] == 1)
                 {
                     folders[i] = name;
@@ -521,9 +561,9 @@ namespace MCALib.Utils
                 }
 
                 VillageInfo village = VillageList[i];
-                string name = village.VillageName;
+                string name = names[i];
                 bool idIsUnique = (village.VillageId != VillageInfo.NoVillageId) &&
-                    (VillageList.Count(v => comparer.Equals(v.VillageName, name) && (v.VillageId == village.VillageId)) == 1);
+                    (Enumerable.Range(0, VillageList.Count).Count(j => comparer.Equals(names[j], name) && (VillageList[j].VillageId == village.VillageId)) == 1);
                 string folder = idIsUnique ? $"{name}_{village.VillageId}" : "";
                 if ((folder.Length == 0) || used.Contains(folder))
                 {

@@ -1096,6 +1096,71 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("Other", folders[generator.VillageList.FindIndex(v => v.VillageName == "Other")]);
         }
 
+        [Theory]
+        [InlineData("Alpha", "Alpha")]
+        [InlineData(@"a/b\c:d*e?f""g<h>i|j", "a_b_c_d_e_f_g_h_i_j")]
+        [InlineData("..", "_")]
+        [InlineData(".", "_")]
+        [InlineData("", "_")]
+        [InlineData(@"..\..\evil", ".._.._evil")]
+        [InlineData("Town. . ", "Town")]
+        [InlineData(" Town", " Town")]
+        [InlineData("CON", "_CON")]
+        [InlineData("nul.txt", "_nul.txt")]
+        [InlineData("Com1", "_Com1")]
+        [InlineData("LPT9 .log", "_LPT9 .log")]
+        [InlineData("CONSOLE", "CONSOLE")]
+        [InlineData("COM0", "COM0")]
+        public async Task GetOutputFolderName_UnsafeName_ConvertsToSafeFolderName(string villageName, string expected)
+        {
+            using var generator = await CreateGeneratedWithVillagesAsync(EmptyVillage(1, villageName));
+
+            Assert.Equal(expected, generator.GetOutputFolderName(generator.VillageList[0]));
+        }
+
+        [Fact]
+        public async Task GetOutputFolderName_NamesSameAfterConversion_AppendsVillageId()
+        {
+            // 変換後に同じ名前になる村（a/b と a_b、Town. と Town）は、同じ名前の村として分ける
+            using var generator = await CreateGeneratedWithVillagesAsync(
+                EmptyVillage(1, "a/b"), EmptyVillage(2, "a_b"), EmptyVillage(3, "Town."), EmptyVillage(4, "Town"));
+
+            var folders = generator.VillageList.ToDictionary(v => v.VillageId, generator.GetOutputFolderName);
+
+            Assert.Equal("a_b_1", folders[1]);
+            Assert.Equal("a_b_2", folders[2]);
+            Assert.Equal("Town_3", folders[3]);
+            Assert.Equal("Town_4", folders[4]);
+        }
+
+        [Fact]
+        public async Task GetOutputFolderName_VillageNotInList_ConvertsName()
+        {
+            using var generator = await CreateGeneratedDuplicateAsync();
+
+            Assert.Equal("a_b", generator.GetOutputFolderName(new VillageInfo { VillageName = "a/b" }));
+        }
+
+        [Fact]
+        public async Task OutputVillagerListCSVForVillage_ParentDirectoryName_WritesInsideOutputPath()
+        {
+            // 村の名前が .. や ..\x でも、出力先の外には書き込まない
+            using var generator = await CreateGeneratedWithVillagesAsync(
+                TestMCA.CreateVillageNbt(1, "..", [TestMCA.ToUUIDString(ResidentUUID)], ("house", (0, 60, 0), (10, 70, 10))),
+                TestMCA.CreateVillageNbt(2, @"..\escape", [TestMCA.ToUUIDString(WandererUUID)], ("house", (495, 60, 495), (505, 70, 505))));
+            string outputPath = _temp.Combine("out", "csv");
+
+            foreach (VillageInfo village in generator.VillageList)
+            {
+                generator.OutputVillagerListCSVForVillage(outputPath, village);
+            }
+
+            Assert.True(File.Exists(Path.Combine(outputPath, "_", "all_villagers.csv")));
+            Assert.True(File.Exists(Path.Combine(outputPath, ".._escape", "all_villagers.csv")));
+            Assert.Equal([outputPath], Directory.GetDirectories(_temp.Combine("out")));
+            Assert.False(File.Exists(_temp.Combine("out", "all_villagers.csv")));
+        }
+
         [Fact]
         public async Task GetOutputFolderName_VillageNotInList_ReturnsName()
         {

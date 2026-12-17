@@ -98,6 +98,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。村の探し方は上と同じです。
 - `OutputVillagerListCSVForVillage(basePath, village)`・`OutputSkinForVillage(basePath, village)`: 村（`VillageList` の要素）を指定して出力します。出力先は `<basePath>/<GetOutputFolderName(village)>/` の下です（ファイル名は上と同じ）。同じ名前の村を見分けるときはこちらを使います。名前を受け取るメソッドのオーバーロードにすると `null` リテラルを渡す呼び出しがあいまいになるので、別の名前にしています。
 - `GetOutputFolderName(village)`: 村ごとの出力先のフォルダ名です。`VillageList` のどの2つの村も別のフォルダになるように決めます。名前は大文字・小文字を区別せずに比べます（Windows では同じフォルダになるため）。
+  - 村の名前はセーブデータの値なので、まずフォルダ名に使える形にします。ファイル名に使えない文字（パスの区切り文字など）は `_` にし、末尾の `.` と空白を取り除き、空になれば `_`、予約名（`CON`・`nul.txt` など）は先頭に `_` を付けます。`..` などで出力先の外に出ることはありません。以下の「名前」は変換後の名前です。
   - 名前がほかの村と重ならない村は、村の名前です。
   - 重なる村は `<名前>_<村 ID>` です。村 ID が同じ名前の村の中で重なる・無い（`NoVillageId`）とき、またはほかの村のフォルダ名と重なるときは、`<名前>_index<VillageList での位置>` にします（それも重なれば後ろに `_2`、`_3`… を付ける）。
 
