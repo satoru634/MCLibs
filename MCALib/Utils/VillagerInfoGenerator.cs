@@ -410,7 +410,7 @@ namespace MCALib.Utils
         /// 対象村人のスキン出力
         /// </summary>
         /// <remarks>
-        /// 村は名前で探す（同じ名前の村があるときは最初の村）。同じ名前の村を見分けるときは、<see cref="VillageInfo"/> を受け取るオーバーロードを使う。
+        /// 村は名前で探す（同じ名前の村があるときは最初の村）。同じ名前の村を見分けるときは、<see cref="OutputSkinForVillage"/> を使う。
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="villageName">村の名前</param>
@@ -428,7 +428,10 @@ namespace MCALib.Utils
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
-        public void OutputSkin(string outputBasePath, VillageInfo village)
+        /// <remarks>
+        /// 名前を受け取る <see cref="OutputSkin"/> のオーバーロードにすると、null リテラルを渡す呼び出しがあいまいになるため、別の名前にしている。
+        /// </remarks>
+        public void OutputSkinForVillage(string outputBasePath, VillageInfo village)
         {
             OutputSkinTo(Path.Combine(outputBasePath, GetOutputFolderName(village), "skins"), village);
             return;
@@ -438,7 +441,7 @@ namespace MCALib.Utils
         /// 村人リストをCSV形式で出力する
         /// </summary>
         /// <remarks>
-        /// 村は名前で探す（同じ名前の村があるときは最初の村）。同じ名前の村を見分けるときは、<see cref="VillageInfo"/> を受け取るオーバーロードを使う。
+        /// 村は名前で探す（同じ名前の村があるときは最初の村）。同じ名前の村を見分けるときは、<see cref="OutputVillagerListCSVForVillage"/> を使う。
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="villageName">村の名前</param>
@@ -456,7 +459,10 @@ namespace MCALib.Utils
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
-        public void OutputVillagerListCSV(string outputBasePath, VillageInfo village)
+        /// <remarks>
+        /// 名前を受け取る <see cref="OutputVillagerListCSV"/> のオーバーロードにすると、null リテラルを渡す呼び出しがあいまいになるため、別の名前にしている。
+        /// </remarks>
+        public void OutputVillagerListCSVForVillage(string outputBasePath, VillageInfo village)
         {
             OutputVillagerListCSVTo(Path.Combine(outputBasePath, GetOutputFolderName(village)), village);
             return;
@@ -466,29 +472,74 @@ namespace MCALib.Utils
         /// 村ごとの出力先のフォルダ名を返す
         /// </summary>
         /// <remarks>
-        /// 通常は村の名前。<see cref="VillageList"/> に同じ名前の村がほかにあるときは、フォルダが重ならないよう後ろに区別を付ける。
+        /// <see cref="VillageList"/> のどの2つの村も、別のフォルダになるように決める。
+        /// 名前は大文字・小文字を区別せずに比べる（Windows のファイルシステムでは同じフォルダになるため）。
         /// <list type="bullet">
-        /// <item>村 ID が同じ名前の村の中で重ならなければ <c>&lt;名前&gt;_&lt;村 ID&gt;</c></item>
-        /// <item>重なる（または村 ID が無い）ときは、<see cref="VillageList"/> での位置（0 始まり）を使って <c>&lt;名前&gt;_index&lt;位置&gt;</c></item>
+        /// <item>名前がほかの村と重ならない村は、村の名前</item>
+        /// <item>重なる村は、村 ID が同じ名前の村の中で重ならなければ <c>&lt;名前&gt;_&lt;村 ID&gt;</c></item>
+        /// <item>村 ID が重なる・無いとき、または <c>&lt;名前&gt;_&lt;村 ID&gt;</c> がほかの村のフォルダ名と重なるときは、
+        /// <see cref="VillageList"/> での位置（0 始まり）を使って <c>&lt;名前&gt;_index&lt;位置&gt;</c>（それも重なれば後ろに <c>_2</c>、<c>_3</c>… を付ける）</item>
         /// </list>
+        /// 名前が重なる村は <see cref="VillageList"/> の順に決めるので、どの村を渡しても同じ結果になる。
         /// </remarks>
-        /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
+        /// <param name="village">村（<see cref="VillageList"/> の要素。要素でないときは村の名前を返す）</param>
         /// <returns>フォルダ名</returns>
         public string GetOutputFolderName(VillageInfo village)
         {
-            string name = village.VillageName;
-            List<VillageInfo> sameName = VillageList.Where(v => v.VillageName == name).ToList();
-            if (!sameName.Any(v => !ReferenceEquals(v, village)))
+            int index = VillageList.FindIndex(v => ReferenceEquals(v, village));
+            return index >= 0 ? GetOutputFolderNames()[index] : village.VillageName;
+        }
+
+        /// <summary>
+        /// <see cref="VillageList"/> の村ごとの出力先のフォルダ名を、<see cref="VillageList"/> の順に返す（決め方は <see cref="GetOutputFolderName"/>）
+        /// </summary>
+        /// <returns>フォルダ名</returns>
+        private string[] GetOutputFolderNames()
+        {
+            StringComparer comparer = StringComparer.OrdinalIgnoreCase;
+            Dictionary<string, int> nameCounts = VillageList.GroupBy(v => v.VillageName, comparer).ToDictionary(g => g.Key, g => g.Count(), comparer);
+            string[] folders = new string[VillageList.Count];
+            HashSet<string> used = new HashSet<string>(comparer);
+
+            // 名前がほかの村と重ならない村は、村の名前をそのまま使う（先に確保して、区別を付けた名前と重ならないようにする）
+            for (int i = 0; i < VillageList.Count; i++)
             {
-                return name;
+                string name = VillageList[i].VillageName;
+                if (nameCounts[name] == 1)
+                {
+                    folders[i] = name;
+                    used.Add(name);
+                }
             }
 
-            if ((village.VillageId != VillageInfo.NoVillageId) && (sameName.Count(v => v.VillageId == village.VillageId) == 1))
+            // 名前が重なる村は、後ろに区別を付ける（ほかの村のフォルダ名と重なれば次の候補にする）
+            for (int i = 0; i < VillageList.Count; i++)
             {
-                return $"{name}_{village.VillageId}";
+                if (folders[i] != null)
+                {
+                    continue;
+                }
+
+                VillageInfo village = VillageList[i];
+                string name = village.VillageName;
+                bool idIsUnique = (village.VillageId != VillageInfo.NoVillageId) &&
+                    (VillageList.Count(v => comparer.Equals(v.VillageName, name) && (v.VillageId == village.VillageId)) == 1);
+                string folder = idIsUnique ? $"{name}_{village.VillageId}" : "";
+                if ((folder.Length == 0) || used.Contains(folder))
+                {
+                    string indexFolder = $"{name}_index{i}";
+                    folder = indexFolder;
+                    for (int suffix = 2; used.Contains(folder); suffix++)
+                    {
+                        folder = $"{indexFolder}_{suffix}";
+                    }
+                }
+
+                folders[i] = folder;
+                used.Add(folder);
             }
 
-            return $"{name}_index{VillageList.FindIndex(v => ReferenceEquals(v, village))}";
+            return folders;
         }
 
         /// <summary>

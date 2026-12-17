@@ -96,8 +96,10 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。総好感度の列は `level.dat` のプレイヤーの値です。
 - `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。村は `FindVillage` で探すので、同じ名前の村があるときは最初の村になります。
 - `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。村の探し方は上と同じです。
-- `OutputVillagerListCSV(basePath, village)`・`OutputSkin(basePath, village)`: 村（`VillageList` の要素）を指定して出力します。出力先は `<basePath>/<GetOutputFolderName(village)>/` の下です（ファイル名は上と同じ）。同じ名前の村を見分けるときはこちらを使います。
-- `GetOutputFolderName(village)`: 村ごとの出力先のフォルダ名です。通常は村の名前で、`VillageList` に同じ名前の村がほかにあるときだけ `<名前>_<村 ID>` にします。村 ID が同じ名前の村の中で重なる、または無い（`NoVillageId`）ときは `<名前>_index<VillageList での位置>` にします。
+- `OutputVillagerListCSVForVillage(basePath, village)`・`OutputSkinForVillage(basePath, village)`: 村（`VillageList` の要素）を指定して出力します。出力先は `<basePath>/<GetOutputFolderName(village)>/` の下です（ファイル名は上と同じ）。同じ名前の村を見分けるときはこちらを使います。名前を受け取るメソッドのオーバーロードにすると `null` リテラルを渡す呼び出しがあいまいになるので、別の名前にしています。
+- `GetOutputFolderName(village)`: 村ごとの出力先のフォルダ名です。`VillageList` のどの2つの村も別のフォルダになるように決めます。名前は大文字・小文字を区別せずに比べます（Windows では同じフォルダになるため）。
+  - 名前がほかの村と重ならない村は、村の名前です。
+  - 重なる村は `<名前>_<村 ID>` です。村 ID が同じ名前の村の中で重なる・無い（`NoVillageId`）とき、またはほかの村のフォルダ名と重なるときは、`<名前>_index<VillageList での位置>` にします（それも重なれば後ろに `_2`、`_3`… を付ける）。
 
 ## MCA のデータの形式の変換（`McaFormatDetector`・`McaEntityNormalizer`）
 
