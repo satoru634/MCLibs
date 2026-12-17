@@ -94,8 +94,10 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - `FindVillageForTargetRange(PointRange)`: 村の範囲（`LeftTop`～`RightBottom` の矩形）が検索範囲の円と重なる村を、中心までの距離が近い順に返します（XZ 平面のみ。同じ距離の村は `VillageList` の順。範囲が無い村は含めない）。
 - `SelectVillagers(village)`: 住民リストでその村（`VillageList` の要素。名前ではなく村そのもので比べる）に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します（範囲が無い村では、住民リストの村人だけ）。
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。総好感度の列は `level.dat` のプレイヤーの値です。
-- `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。
-- `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。
+- `OutputVillagerListCSV(basePath, villageName)`: `<basePath>/<villageName>/all_villagers.csv`。村は `FindVillage` で探すので、同じ名前の村があるときは最初の村になります。
+- `OutputSkin(basePath, villageName)`: `<basePath>/<villageName>/skins/<UUID>.png`。村の探し方は上と同じです。
+- `OutputVillagerListCSV(basePath, village)`・`OutputSkin(basePath, village)`: 村（`VillageList` の要素）を指定して出力します。出力先は `<basePath>/<GetOutputFolderName(village)>/` の下です（ファイル名は上と同じ）。同じ名前の村を見分けるときはこちらを使います。
+- `GetOutputFolderName(village)`: 村ごとの出力先のフォルダ名です。通常は村の名前で、`VillageList` に同じ名前の村がほかにあるときだけ `<名前>_<村 ID>` にします。村 ID が同じ名前の村の中で重なる、または無い（`NoVillageId`）ときは `<名前>_index<VillageList での位置>` にします。
 
 ## MCA のデータの形式の変換（`McaFormatDetector`・`McaEntityNormalizer`）
 
