@@ -180,8 +180,11 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 
 ## 画面に出さない描画（`OffscreenModelRender`）
 
-- ウィンドウを持たない HelixToolkit の描画部品（`HelixToolkit.SharpDX.Core` の `ViewportCore` と `DefaultRenderHost`）で、画面の外のテクスチャに描画する。`StartD3D(大きさ, 大きさ)` で準備し、`Render` の後に `IViewportExtensions.RenderToBitmapStream` で BMP として取り出す。
+- ウィンドウを持たない HelixToolkit の描画部品（`HelixToolkit.SharpDX.Core` の `ViewportCore` と `DefaultRenderHost`）で、画面の外のテクスチャに描画する。`StartD3D(大きさ, 大きさ)` で準備し、`Render` の後に描画先のテクスチャ（`RenderBuffer.BackBuffer`）を `ScreenCapture.CaptureTexture` で CPU で読めるテクスチャに写して読み出す（`IViewportExtensions.RenderToBitmapStream` は BMP にする分だけ遅い）。
 - 3D の要素とライトは `ModelRender` と同じもの（`Generate3DModel`・`CreateLights`。どちらも internal）を使い、要素の `SceneNode` を `ViewportCore.Items` に足す。カメラは平行投影（`ModelRender(false)` と同じ位置・幅）。
 - 描画結果のアルファは常に 255 になるため、背景を黒と白にして2回描画し、`CombineAlpha` で差からアルファと元の色を求める（背景が黒のとき B、白のとき W なら、アルファ = 1 − (W − B)、元の色 = B ÷ アルファ）。
-- 描画の部品は WPF の要素なので、インスタンスを作った STA スレッドから使う。Direct3D 11 が必要。描画のたびに要素を外し（`Items.Clear(true)`）、GPU のテクスチャを持ち続けない。
-- 1.20.1 のバニラの jar のブロック 737 個を 64×64 で描画して、1個あたり約 16 ms（黒と白の2回分）、メモリは増え続けないことを確かめた（モデルの読み込み `LoadModel` は1個あたり約 170 ms かかる）。
+- 描画の部品は WPF の要素なので、インスタンスを作った STA スレッドから使う。Direct3D 11 が必要。ライトと要素は描画のたびに作り、描画が終わったら外して（`Items.Clear(true)`。外すだけで破棄はしない）、それぞれの `SceneNode` を `Dispose` する。
+- 最初のモデルの最初の描画ではライトが反映されず暗い絵になるため、最初のモデルだけ描画を1回多くする（空の描画を先にしても直らない）。
+- `Dispose` では、`ViewportCore` と `DefaultRenderHost`（`ViewportCore` は破棄しない）と描画の効果の部品を破棄する。
+- 1.20.1 のバニラの jar のブロック 737 個を 64×64 で描画して、メモリは増え続けないことを確かめた。1つのインスタンスで 300 回描画して、1回あたり約 5 ms（黒と白の2回分）、スレッドも増えない（モデルの読み込み `LoadModel` は1個あたり約 170 ms かかる）。
+- インスタンスは作り直さず、1つを使い回す。HelixToolkit 2.27.0 では、2回以上描画した描画の部品をすべて破棄しても Direct3D のデバイスの参照が1つ残り、GPU のドライバーのスレッド（NVIDIA の `nvwgf2umx.dll` で約 53 本）がインスタンスごとに残る（quirks.md）。

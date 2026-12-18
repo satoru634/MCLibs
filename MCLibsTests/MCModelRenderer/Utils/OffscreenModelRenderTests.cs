@@ -108,6 +108,24 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public void Render_FirstAndSecondTime_ReturnsSameImage()
+        {
+            // 最初の描画だけライトが反映されず暗くなることがないよう、1回目と2回目の絵が同じになる
+            StaThread.Run(() =>
+            {
+                using var model = CreateCubeModel();
+                using var render = new OffscreenModelRender(64);
+
+                using Mat<Vec4b> first = render.Render(model);
+                using Mat<Vec4b> second = render.Render(model);
+
+                using var diff = new Mat();
+                Cv2.Absdiff(first, second, diff);
+                Assert.Equal(0, Cv2.CountNonZero(diff.Reshape(1)));
+            });
+        }
+
+        [Fact]
         public void Render_Size32_ReturnsImageOfThatSize()
         {
             StaThread.Run(() =>

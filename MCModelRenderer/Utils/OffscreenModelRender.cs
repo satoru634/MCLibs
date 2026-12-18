@@ -1,12 +1,13 @@
 ﻿using MCModelRenderer.MCModels;
 using OpenCvSharp;
-using System.IO;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using HelixToolkit.SharpDX.Core;
 using HelixToolkit.SharpDX.Core.Cameras;
+using HelixToolkit.SharpDX.Core.Model.Scene;
 using HelixToolkit.SharpDX.Core.Render;
+using HelixToolkit.SharpDX.Core.Utilities;
 using HelixToolkit.Wpf.SharpDX;
+using SharpDX.Direct3D11;
+using SharpDX.DXGI;
 
 namespace MCModelRenderer.Utils
 {
@@ -25,6 +26,11 @@ namespace MCModelRenderer.Utils
     /// <para>
     /// 描画の部品は WPF の要素なので、インスタンスを作ったスレッド（STA スレッド）から使うこと。Direct3D 11 が使える環境が必要。
     /// </para>
+    /// <para>
+    /// インスタンスは作り直さず、1つを使い回すこと。HelixToolkit（2.27.0）では、2回以上描画した描画の部品を破棄しても
+    /// Direct3D のデバイスの参照が1つ残り、GPU のドライバーのスレッド（NVIDIA で約 50 本）がインスタンスごとに残る。
+    /// 1つのインスタンスで何回描画しても、スレッドやメモリは増えない。
+    /// </para>
     /// </remarks>
     public sealed class OffscreenModelRender : IDisposable
     {
@@ -32,6 +38,11 @@ namespace MCModelRenderer.Utils
         /// 画面の外で描画する部品（ウィンドウを持たない）
         /// </summary>
         private readonly ViewportCore _viewport;
+
+        /// <summary>
+        /// 画面の外のテクスチャに描画する部品（<see cref="_viewport"/> は破棄しないので、ここで持って破棄する）
+        /// </summary>
+        private readonly DefaultRenderHost _renderHost;
 
         /// <summary>
         /// モデルを 3D の要素に組み立てる部品（描画の効果（シェーダーなど）を管理する部品も、これが作ったものを使う）
@@ -42,6 +53,11 @@ namespace MCModelRenderer.Utils
         /// 破棄したかどうか
         /// </summary>
         private bool _disposed;
+
+        /// <summary>
+        /// まだ1つもモデルを描画していないか（最初のモデルは、描画を1回多くする）
+        /// </summary>
+        private bool _isFirstRender = true;
 
         /// <summary>
         /// 描画する画像の大きさ（幅・高さ、ピクセル）
@@ -61,7 +77,8 @@ namespace MCModelRenderer.Utils
             Size = size;
             _render = new ModelRender(false);
             _render.Resize(size, size);
-            _viewport = new ViewportCore(new DefaultRenderHost())
+            _renderHost = new DefaultRenderHost();
+            _viewport = new ViewportCore(_renderHost)
             {
                 EffectsManager = _render.EffectsManager,
                 CameraCore = new OrthographicCameraCore
@@ -91,24 +108,38 @@ namespace MCModelRenderer.Utils
             ObjectDisposedException.ThrowIf(_disposed, this);
 
             _render.SetModel(model);
-            _viewport.Items.Clear(true);
-            foreach (Element3D light in ModelRender.CreateLights())
+
+            // ライトとモデルの要素は描画のたびに作るので、描画が終わったら（失敗しても）外して破棄する。
+            // Items.Clear は外す（Detach）だけで破棄しないため、GPU の資源（頂点・テクスチャ）は Dispose で放す
+            var nodes = new List<SceneNode>();
+            try
             {
-                _viewport.Items.AddChildNode(light.SceneNode);
-            }
+                nodes.AddRange(ModelRender.CreateLights().Select(light => light.SceneNode));
+                nodes.AddRange(_render.Generate3DModel().Select(element => element.SceneNode));
+                foreach (SceneNode node in nodes)
+                {
+                    _viewport.Items.AddChildNode(node);
+                }
 
-            foreach (Element3D element in _render.Generate3DModel())
+                // 最初のモデルの最初の描画では、ライトが反映されず暗い絵になる（空の描画を先にしても同じ）。一度描画してから読み出す
+                if (_isFirstRender)
+                {
+                    _viewport.Render();
+                    _isFirstRender = false;
+                }
+
+                using Mat<Vec4b> onBlack = RenderOn(new SharpDX.Color4(0, 0, 0, 1));
+                using Mat<Vec4b> onWhite = RenderOn(new SharpDX.Color4(1, 1, 1, 1));
+                return CombineAlpha(onBlack, onWhite);
+            }
+            finally
             {
-                _viewport.Items.AddChildNode(element.SceneNode);
+                _viewport.Items.Clear(true);
+                foreach (SceneNode node in nodes)
+                {
+                    node.Dispose();
+                }
             }
-
-            using Mat<Vec4b> onBlack = RenderOn(new SharpDX.Color4(0, 0, 0, 1));
-            using Mat<Vec4b> onWhite = RenderOn(new SharpDX.Color4(1, 1, 1, 1));
-            Mat<Vec4b> result = CombineAlpha(onBlack, onWhite);
-
-            // 次のモデルを描画するまで、GPU のテクスチャを持ち続けないようにする
-            _viewport.Items.Clear(true);
-            return result;
         }
 
         /// <summary>
@@ -159,24 +190,55 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// 背景の色を変えて描画し、画像（BGRA）を返す。
         /// </summary>
+        /// <remarks>
+        /// 描画先のテクスチャ（バックバッファ）を、CPU で読めるテクスチャに写して読み出す。
+        /// HelixToolkit の <c>IViewportExtensions.RenderToBitmapStream</c> は、呼んだ描画の部品を破棄しても
+        /// Direct3D のデバイスが解放されず、部品1つにつき数十本のスレッドが残るため使わない。
+        /// </remarks>
         /// <param name="background">背景の色</param>
         /// <returns>描画した画像（アルファは使わない）</returns>
         private Mat<Vec4b> RenderOn(SharpDX.Color4 background)
         {
             _viewport.BackgroundColor = background;
             _viewport.Render();
-            using MemoryStream stream = IViewportExtensions.RenderToBitmapStream(_viewport);
-            stream.Position = 0;
-            BitmapSource frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
-            if (frame.Format != PixelFormats.Bgr32 && frame.Format != PixelFormats.Bgra32)
-            {
-                frame = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-            }
 
-            var image = new Mat<Vec4b>(frame.PixelHeight, frame.PixelWidth);
-            int stride = frame.PixelWidth * 4;
-            frame.CopyPixels(System.Windows.Int32Rect.Empty, image.Data, stride * frame.PixelHeight, stride);
-            return image;
+            var backBuffer = (Texture2D)_renderHost.RenderBuffer.BackBuffer.Resource;
+            DeviceContext context = _renderHost.Device.ImmediateContext;
+            ScreenCapture.CaptureTexture(context, backBuffer, out Texture2D staging);
+            using (staging)
+            {
+                Texture2DDescription description = staging.Description;
+                var image = new Mat<Vec4b>(description.Height, description.Width);
+                SharpDX.DataBox box = context.MapSubresource(staging, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+                try
+                {
+                    int rowBytes = description.Width * 4;
+                    for (int y = 0; y < description.Height; y++)
+                    {
+                        SharpDX.Utilities.CopyMemory(image.Data + (y * rowBytes), box.DataPointer + (y * box.RowPitch), rowBytes);
+                    }
+                }
+                finally
+                {
+                    context.UnmapSubresource(staging, 0);
+                }
+
+                switch (description.Format)
+                {
+                    case Format.B8G8R8A8_UNorm:
+                    case Format.B8G8R8A8_UNorm_SRgb:
+                        return image;
+
+                    case Format.R8G8B8A8_UNorm:
+                    case Format.R8G8B8A8_UNorm_SRgb:
+                        Cv2.CvtColor(image, image, ColorConversionCodes.RGBA2BGRA);
+                        return image;
+
+                    default:
+                        image.Dispose();
+                        throw new NotSupportedException($"描画先の形式 {description.Format} は読み出せません。");
+                }
+            }
         }
 
         /// <summary>
@@ -192,6 +254,10 @@ namespace MCModelRenderer.Utils
             _disposed = true;
             _viewport.Items.Clear(true);
             _viewport.EndD3D();
+            _viewport.Dispose();
+
+            // ViewportCore は描画の部品（スレッドなどを持つ）を破棄しないので、ここで破棄する
+            _renderHost.Dispose();
             _render.EffectsManager.Dispose();
         }
     }
