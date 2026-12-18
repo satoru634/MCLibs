@@ -999,6 +999,28 @@ namespace MCALib.Utils
         }
 
         /// <summary>
+        /// 住民リストで村に属する村人の、プレイヤーごとの好感度を合計する。
+        /// </summary>
+        /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
+        /// <returns>プレイヤーの UUID ごとの好感度の合計</returns>
+        private Dictionary<string, int> SumResidentHearts(VillageInfo village)
+        {
+            Dictionary<string, int> result = new Dictionary<string, int>();
+            IEnumerable<MCAVillagerInfo> residents = VillagerList.Where(villager =>
+                _residentVillages.TryGetValue(villager.UUID, out VillageInfo? home) && ReferenceEquals(home, village));
+            foreach (MCAVillagerInfo resident in residents)
+            {
+                foreach (KeyValuePair<string, int> hearts in resident.Hearts)
+                {
+                    // MCA と同じく int で足す（あふれたときも Java と同じく折り返す）
+                    result[hearts.Key] = unchecked(result.GetValueOrDefault(hearts.Key) + hearts.Value);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// 村の基本情報を更新
         /// </summary>
         private void UpdateVillageInfo()
@@ -1019,6 +1041,9 @@ namespace MCALib.Utils
                 {
                     vid.GuardRate = (vid.Guards / (float)vid.Population).ToString("P");
                 }
+
+                // 住民の好感度の合計（住民リストでこの村に属する村人だけ。範囲内にいるだけの村人は MCA の村の総好感度にも入らないので数えない）
+                vid.ResidentHearts = SumResidentHearts(vid);
             }
 
             // 村の名前でソート

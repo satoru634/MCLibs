@@ -192,6 +192,52 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
+        public async Task StartGenerateInfoAll_SumsResidentHearts()
+        {
+            // 住民（好感度 20）だけを数える。住民リスト外の村人は好感度が無い
+            using var generator = await CreateGeneratedAsync();
+
+            var village = Assert.Single(generator.VillageList);
+            Assert.Equal(new Dictionary<string, int> { [Player] = 20 }, village.ResidentHearts);
+            Assert.Equal(20, village.GetTotalHearts(Player));
+
+            // 村の reputation が無いので、MCA の村の画面と同じ計算では 0
+            Assert.Equal(0, village.GetReputation(Player));
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ResidentHearts_CountsOnlyResidentsOfEachVillage()
+        {
+            // Alpha の住民2人（5・5）と Beta の住民（7）。Alpha の範囲内にいる住民リスト外の村人（9）は数えない。
+            // 村の reputation は古いまま（Alpha は 0）で、Alpha には配り切れていない好感度 3 がある
+            int[] secondUUID = [41, 42, 43, 44];
+            int[] betaUUID = [51, 52, 53, 54];
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID);
+            var alpha = TestMCA.CreateVillageNbt(1, "Alpha", [TestMCA.ToUUIDString(ResidentUUID), TestMCA.ToUUIDString(secondUUID)], ("house", (0, 60, 0), (10, 70, 10)));
+            alpha.Add(TestMCA.CreateReputationNbt((Player, [(TestMCA.ToUUIDString(ResidentUUID), 0)])));
+            alpha.Add(new fNbt.NbtCompound("unspentHearts") { new fNbt.NbtInt(Player, 3) });
+            var beta = TestMCA.CreateVillageNbt(2, "Beta", [TestMCA.ToUUIDString(betaUUID)], ("house", (1000, 60, 1000), (1010, 70, 1010)));
+            TestMCA.CreateVillagesDat(SavePath, alpha, beta);
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0,
+                    TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5), "minecraft:farmer", (Player, 5)),
+                    TestMCA.CreateVillagerNbt(secondUUID, (6, 64, 6), "minecraft:farmer", (Player, 5)),
+                    TestMCA.CreateVillagerNbt(WandererUUID, (8, 64, 8), "minecraft:farmer", (Player, 9)))),
+                (31, 31, 2, TestMCA.CreateEntityChunk(31, 31,
+                    TestMCA.CreateVillagerNbt(betaUUID, (1005, 64, 1005), "minecraft:farmer", (Player, 7)))));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            VillageInfo alphaInfo = generator.FindVillage("Alpha")!;
+            Assert.Equal(10, alphaInfo.ResidentHearts[Player]);
+            Assert.Equal(13, alphaInfo.GetTotalHearts(Player));
+            Assert.Equal(3, alphaInfo.GetReputation(Player));
+            Assert.Equal(7, generator.FindVillage("Beta")!.GetTotalHearts(Player));
+        }
+
+        [Fact]
         public async Task StartGenerateInfoAll_SetsVillageRangeWithMargin()
         {
             using var generator = await CreateGeneratedAsync();

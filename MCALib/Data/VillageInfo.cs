@@ -103,6 +103,25 @@ namespace MCALib.Data
         public Dictionary<string, int> Reputation { get; set; }
 
         /// <summary>
+        /// プレイヤーの UUID ごとの、まだ村人に配り切れていない好感度（<c>unspentHearts</c>）
+        /// </summary>
+        /// <remarks>
+        /// A・B 形式で保存した村にだけある（C 形式では空）。<see cref="Reputation"/> にも足してある。
+        /// </remarks>
+        public Dictionary<string, int> UnspentHearts { get; set; }
+
+        /// <summary>
+        /// プレイヤーの UUID ごとの、住民の好感度の合計
+        /// </summary>
+        /// <remarks>
+        /// 住民リスト（<c>residentNames</c>）でこの村に属する村人の、プレイヤーに対する好感度（村人の <c>memories.&lt;プレイヤー&gt;.hearts</c>）を足したもの。
+        /// 村の NBT からは作れないので、<see cref="Utils.VillagerInfoGenerator"/> が村人を読み込んだ後に設定する（手で作った村は空）。
+        /// <see cref="Reputation"/>（村の <c>reputation</c>）は、MCA が村人の好感度を約 60 秒ごとにしか写さないため、
+        /// 好感度を変えた直後にセーブすると古い値のまま残る。こちらはセーブした時点の村人の好感度から求める。
+        /// </remarks>
+        public Dictionary<string, int> ResidentHearts { get; set; }
+
+        /// <summary>
         /// コンストラクタ
         /// </summary>
         public VillageInfo()
@@ -120,6 +139,8 @@ namespace MCALib.Data
             Beds = 0;
             BuildingCounts = new Dictionary<string, int>();
             Reputation = new Dictionary<string, int>();
+            UnspentHearts = new Dictionary<string, int>();
+            ResidentHearts = new Dictionary<string, int>();
         }
 
         /// <summary>
@@ -140,7 +161,8 @@ namespace MCALib.Data
             List<NbtCompound> buildings = NbtValueReader.GetList(village, "buildings")?.OfType<NbtCompound>().ToList() ?? new List<NbtCompound>();
             SetRange(buildings);
             BuildingCounts = CountBuildings(buildings);
-            Reputation = SumReputation(NbtValueReader.GetCompound(village, "reputation"), NbtValueReader.GetCompound(village, "unspentHearts"));
+            UnspentHearts = ReadUnspentHearts(NbtValueReader.GetCompound(village, "unspentHearts"));
+            Reputation = SumReputation(NbtValueReader.GetCompound(village, "reputation"), UnspentHearts);
         }
 
         /// <summary>
@@ -160,6 +182,22 @@ namespace MCALib.Data
         public int GetReputation(string playerUUID)
         {
             return Reputation.TryGetValue(playerUUID, out int reputation) ? reputation : 0;
+        }
+
+        /// <summary>
+        /// プレイヤーに対する、住民の好感度の合計に配り切れていない好感度を足した値を取得する。
+        /// </summary>
+        /// <remarks>
+        /// <see cref="GetReputation"/>（MCA の村の画面と同じ、村の <c>reputation</c> から求める値）と違い、
+        /// 村人自身の好感度から求めるので、好感度を変えた直後にセーブしても反映される。
+        /// MCA が村の <c>reputation</c> を村人の好感度に合わせ終われば、どちらも同じ値になる（住民が全員読み込まれた場合）。
+        /// </remarks>
+        /// <param name="playerUUID">プレイヤーの UUID（ハイフン区切り）</param>
+        /// <returns>総好感度。記録が無いときは 0</returns>
+        public int GetTotalHearts(string playerUUID)
+        {
+            // MCA と同じく int で足す（あふれたときも Java と同じく折り返す）
+            return unchecked(ResidentHearts.GetValueOrDefault(playerUUID) + UnspentHearts.GetValueOrDefault(playerUUID));
         }
 
         /// <summary>
@@ -251,7 +289,7 @@ namespace MCALib.Data
         /// <param name="reputation">村人ごとの好感度（<c>{&lt;プレイヤー&gt;: {&lt;村人&gt;: int}}</c>。無いときは null）</param>
         /// <param name="unspentHearts">配り切れていない好感度（<c>{&lt;プレイヤー&gt;: int}</c>。C 形式では無いので null）</param>
         /// <returns>プレイヤーの UUID ごとの総好感度</returns>
-        private static Dictionary<string, int> SumReputation(NbtCompound? reputation, NbtCompound? unspentHearts)
+        private static Dictionary<string, int> SumReputation(NbtCompound? reputation, Dictionary<string, int> unspentHearts)
         {
             Dictionary<string, int> result = new Dictionary<string, int>();
             foreach (NbtTag player in reputation ?? new NbtCompound())
@@ -271,14 +309,28 @@ namespace MCALib.Data
                 result[player.Name!] = sum;
             }
 
+            foreach (KeyValuePair<string, int> player in unspentHearts)
+            {
+                result[player.Key] = unchecked(result.GetValueOrDefault(player.Key) + player.Value);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 配り切れていない好感度（<c>{&lt;プレイヤー&gt;: int}</c>）を読む。数値でない値は無視する。
+        /// </summary>
+        /// <param name="unspentHearts"><c>unspentHearts</c> の NBT（C 形式では無いので null）</param>
+        /// <returns>プレイヤーの UUID ごとの配り切れていない好感度</returns>
+        private static Dictionary<string, int> ReadUnspentHearts(NbtCompound? unspentHearts)
+        {
+            Dictionary<string, int> result = new Dictionary<string, int>();
             foreach (NbtTag player in unspentHearts ?? new NbtCompound())
             {
-                if (!NbtValueReader.IsNumeric(player))
+                if (NbtValueReader.IsNumeric(player))
                 {
-                    continue;
+                    result[player.Name!] = NbtValueReader.GetInt(unspentHearts, player.Name!);
                 }
-
-                result[player.Name!] = unchecked(result.GetValueOrDefault(player.Name!) + NbtValueReader.GetInt(unspentHearts, player.Name!));
             }
 
             return result;
