@@ -41,6 +41,8 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(0, info.Beds);
             Assert.Empty(info.BuildingCounts);
             Assert.Empty(info.Reputation);
+            Assert.Empty(info.UnspentHearts);
+            Assert.Empty(info.ResidentHearts);
             Assert.Equal(0, info.GetTotalBuildings());
         }
 
@@ -240,6 +242,65 @@ namespace MCLibsTests.MCALib.Data
             var info = new VillageInfo(village);
 
             Assert.Equal(int.MinValue, info.GetReputation(PlayerA));
+        }
+
+        [Fact]
+        public void Constructor_Nbt_UnspentHearts_ReadsNumericValuesOnly()
+        {
+            var village = CreateVillage();
+            village.Add(new NbtCompound("unspentHearts") { new NbtInt(PlayerA, 4), new NbtString(PlayerB, "x") });
+
+            var info = new VillageInfo(village);
+
+            Assert.Equal(new Dictionary<string, int> { [PlayerA] = 4 }, info.UnspentHearts);
+
+            // 住民の好感度は村人の読み込み後に決まるので、村の NBT だけでは空
+            Assert.Empty(info.ResidentHearts);
+        }
+
+        [Fact]
+        public void Constructor_Nbt_NoUnspentHearts_UnspentHeartsIsEmpty()
+        {
+            // C 形式（unspentHearts が無い）
+            var info = new VillageInfo(CreateVillage());
+
+            Assert.Empty(info.UnspentHearts);
+        }
+
+        [Fact]
+        public void GetTotalHearts_SumsResidentHeartsAndUnspentHearts()
+        {
+            // 村の reputation（MCA が写すまで古いままのことがある）は使わない
+            var village = CreateVillage();
+            village.Add(TestMCA.CreateReputationNbt((PlayerA, [(VillagerA, 0)])));
+            village.Add(new NbtCompound("unspentHearts") { new NbtInt(PlayerA, 4) });
+            var info = new VillageInfo(village);
+            info.ResidentHearts = new Dictionary<string, int> { [PlayerA] = 10, [PlayerB] = -3 };
+
+            Assert.Equal(14, info.GetTotalHearts(PlayerA));
+            Assert.Equal(-3, info.GetTotalHearts(PlayerB));
+            Assert.Equal(4, info.GetReputation(PlayerA));
+        }
+
+        [Fact]
+        public void GetTotalHearts_UnknownPlayer_ReturnsZero()
+        {
+            var info = new VillageInfo(CreateVillage());
+
+            Assert.Equal(0, info.GetTotalHearts(PlayerA));
+            Assert.Equal(0, info.GetTotalHearts(""));
+        }
+
+        [Fact]
+        public void GetTotalHearts_Overflow_WrapsLikeJava()
+        {
+            var info = new VillageInfo
+            {
+                ResidentHearts = new Dictionary<string, int> { [PlayerA] = int.MaxValue },
+                UnspentHearts = new Dictionary<string, int> { [PlayerA] = 1 },
+            };
+
+            Assert.Equal(int.MinValue, info.GetTotalHearts(PlayerA));
         }
 
         [Fact]

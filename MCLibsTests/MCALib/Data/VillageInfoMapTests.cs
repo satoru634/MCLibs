@@ -20,7 +20,7 @@ namespace MCLibsTests.MCALib.Data
         }
 
         /// <summary>
-        /// 種類の違う建物 3 つ・ベッド 5・住民 2 人・プレイヤーの総好感度 12 の村
+        /// 種類の違う建物 3 つ・ベッド 5・住民 2 人・プレイヤーの総好感度 12（村の reputation）・住民の好感度の合計 15 の村
         /// </summary>
         private static VillageInfo CreateVillage()
         {
@@ -32,6 +32,7 @@ namespace MCLibsTests.MCALib.Data
                 Beds = 5,
                 BuildingCounts = new Dictionary<string, int> { ["house"] = 2, ["inn"] = 1 },
                 Reputation = new Dictionary<string, int> { [Player] = 12 },
+                ResidentHearts = new Dictionary<string, int> { [Player] = 15 },
             };
         }
 
@@ -62,7 +63,7 @@ namespace MCLibsTests.MCALib.Data
             [
                 "village_name", "left_top_x", "left_top_y", "left_top_z", "right_bottom_x", "right_bottom_y", "right_bottom_z",
                 "center_x", "center_y", "center_z", "population", "guards", "guard_rate",
-                "village_id", "resident_count", "beds", "buildings", "reputation", "has_range",
+                "village_id", "resident_count", "beds", "buildings", "reputation", "has_range", "total_hearts",
             ];
             Assert.Equal(expected, header);
         }
@@ -78,6 +79,7 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal("3", row["buildings"]);
             Assert.Equal("12", row["reputation"]);
             Assert.Equal("True", row["has_range"]);
+            Assert.Equal("15", row["total_hearts"]);
         }
 
         [Fact]
@@ -100,6 +102,7 @@ namespace MCLibsTests.MCALib.Data
             var row = WriteAndReadFirstRow(new VillageInfoMap("other-player"));
 
             Assert.Equal("0", row["reputation"]);
+            Assert.Equal("0", row["total_hearts"]);
         }
 
         [Fact]
@@ -110,6 +113,7 @@ namespace MCLibsTests.MCALib.Data
 
             Assert.Equal("Alpha", row["village_name"]);
             Assert.Equal("0", row["reputation"]);
+            Assert.Equal("0", row["total_hearts"]);
         }
     }
 }
