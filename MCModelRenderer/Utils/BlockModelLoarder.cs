@@ -111,21 +111,25 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// リソースを解放するためのメソッド。
         /// </summary>
-        /// <param name="disposing"></param>
+        /// <remarks>
+        /// ファイナライザーから呼ばれたとき（<paramref name="disposing"/> が false）は、ほかのオブジェクトに触らない。
+        /// コンストラクターの途中で例外になったインスタンスはフィールドが null のままで、触ると NullReferenceException になり、
+        /// ファイナライザーのスレッドの例外でプロセスが落ちる。モデルの画像（Mat）は、それぞれのファイナライザーで解放される。
+        /// </remarks>
+        /// <param name="disposing">Dispose から呼ばれたとき true、ファイナライザーから呼ばれたとき false</param>
         protected virtual void Dispose(bool disposing)
         {
             if (_disposed == false)
             {
                 _disposed = true;
-                _itemTypeList.Clear();
-                _itemList.Clear();
-                _colorSetList.Clear();
-                ItemIDList.Clear();
-                ItemNameList.Clear();
-                Model.Dispose();
-
                 if (disposing == true)
                 {
+                    _itemTypeList.Clear();
+                    _itemList.Clear();
+                    _colorSetList.Clear();
+                    ItemIDList.Clear();
+                    ItemNameList.Clear();
+                    Model.Dispose();
                     GC.SuppressFinalize(this);
                 }
             }

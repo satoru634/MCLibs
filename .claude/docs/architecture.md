@@ -40,6 +40,7 @@ MCLibs.sln
 | `Utils/` | `BlockModelLoarder` | `JarLoader` を継承。アイテム一覧の作成、モデル＋テクスチャの読み込み |
 | | `ItemModelInfo` | `JarLoader` を継承。1.21.4 以降の `assets/<ns>/items/*.json` からモデルパスを解決 |
 | | `ModelRender` | HelixToolkit SharpDX でシーンを構築し `Viewport3DX` に描画、PNG 出力 |
+| | `OffscreenModelRender` | ウィンドウを使わずにモデルを描画し、背景が透明な画像（`Mat<Vec4b>`）にする（アイテムのアイコン用） |
 | | `ColorConverter`、`CommonCalc`、`ItemInfo` | 色変換、座標変換・回転行列、アイテム種別と表示名 |
 | `Resources/` | `colorset.json` | テクスチャに乗算する固定色（草・葉・スポーンエッグなど） |
 
@@ -175,4 +176,12 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
   - テクスチャは出力サイズ以下の最大の2の累乗を 16 で割った倍率で、最近傍補間により拡大する。
 - `Output(viewport, basePath)`: `<名前空間>_<ID>_x<幅>.png` を出力する。
   - item モデルはビューポートを使わず、生成したテクスチャをそのまま `Cv2.ImWrite` で書き出す。
-  - block モデルは `viewport.RenderBitmap()` でキャプチャして PNG エンコードする。
+  - block モデルは `viewport.RenderBitmap()` でキャプチャして PNG エンコードする。`Viewport3DX` はウィンドウに置かないと描画の準備ができず、`RenderBitmap` は null を返す（MCItemViewer は高さ 0 の行に置いた `Viewport3DX` を使う）。
+
+## 画面に出さない描画（`OffscreenModelRender`）
+
+- ウィンドウを持たない HelixToolkit の描画部品（`HelixToolkit.SharpDX.Core` の `ViewportCore` と `DefaultRenderHost`）で、画面の外のテクスチャに描画する。`StartD3D(大きさ, 大きさ)` で準備し、`Render` の後に `IViewportExtensions.RenderToBitmapStream` で BMP として取り出す。
+- 3D の要素とライトは `ModelRender` と同じもの（`Generate3DModel`・`CreateLights`。どちらも internal）を使い、要素の `SceneNode` を `ViewportCore.Items` に足す。カメラは平行投影（`ModelRender(false)` と同じ位置・幅）。
+- 描画結果のアルファは常に 255 になるため、背景を黒と白にして2回描画し、`CombineAlpha` で差からアルファと元の色を求める（背景が黒のとき B、白のとき W なら、アルファ = 1 − (W − B)、元の色 = B ÷ アルファ）。
+- 描画の部品は WPF の要素なので、インスタンスを作った STA スレッドから使う。Direct3D 11 が必要。描画のたびに要素を外し（`Items.Clear(true)`）、GPU のテクスチャを持ち続けない。
+- 1.20.1 のバニラの jar のブロック 737 個を 64×64 で描画して、1個あたり約 16 ms（黒と白の2回分）、メモリは増え続けないことを確かめた（モデルの読み込み `LoadModel` は1個あたり約 170 ms かかる）。

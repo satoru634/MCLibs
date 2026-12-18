@@ -50,6 +50,8 @@
 
 - バイオームの色は `colorset.json` の固定値です。1.21.4 以降では反映されない場合があります。
 - ブロックエンティティ（チェスト、ベッドなど）は描画されません。
+- **既知の不具合**: `BlockModelLoarder` は、親のモデルの `elements` も足してしまいます（Minecraft では、子に `elements` があれば親の `elements` は使われない）。そのため、親（`block/cube`）と自分の両方に `elements` がある彩釉テラコッタ（`template_glazed_terracotta`）は、親の面が参照するテクスチャ（`#up` など）が無く、`ModelRender.Generate3DModel` が `KeyNotFoundException` になります（1.20.1 のバニラでは16個）。再現テストは `BlockModelLoarderTests.LoadModel_ChildAndParentHaveElements_UsesOnlyChildElements`（Skip）です。
+- `BlockModelLoarder` のファイナライザー（`Dispose(false)`）は、ほかのオブジェクトに触りません。以前はリストを空にしていたため、コンストラクターの途中で例外になったインスタンス（フィールドが null）のファイナライザーが `NullReferenceException` になり、テストの実行中にプロセスが止まることがありました。
 - `MCToolsCommonLib` にはリージョン/NBT 関連など、MCItemViewer では使わない機能も含まれます。他ツールで使われている可能性があるため、未使用に見えても削除しないでください。
 
 ### MCALib の既知の制限・不具合

@@ -34,7 +34,8 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 - `VillagerInfoGenerator` / `VillagerSkinGenerator` のテストは、`TestMCA` で一時フォルダにゲームディレクトリ（`mods/mca.jar`、`resourcepacks/`、`saves/<ワールド>/` の `level.dat`・`data/mca_villages.dat`・`entities/r.0.0.mca`）を作って動かします。`resourcepacks/` がないと `ResourcePackInfo.GetList` が例外になります。
 - `JarLoader` 系のクラスは、テスト内で一時フォルダに `versions/<バージョン>/<バージョン>.jar` 形式のダミー jar（zip）を作って動かします。言語に `en_us` を指定すると、アセットインデックスがなくても動作します。
 - 既知の不具合は、正しい挙動を期待するテストを `[Fact(Skip = "既知の不具合: <内容>")]` として残します。不具合を修正したら `Skip` を外してください。
-- `ModelRender` の block モデルの描画・出力は `Viewport3DX`（STA スレッドと GPU）が必要なためテスト対象外です。item モデルの出力はビューポートを使わないため、`Output(null!, ...)` でテストしています。
+- `ModelRender` の block モデルの描画・出力は `Viewport3DX`（ウィンドウ・STA スレッド・GPU）が必要なためテスト対象外です。item モデルの出力はビューポートを使わないため、`Output(null!, ...)` でテストしています。
+- `OffscreenModelRender` の描画のテストは、`StaThread.Run` で STA スレッドを作って動かします。ウィンドウは要りませんが、Direct3D 11 が使える環境（GPU）が必要です。色は2色の立方体のモデルを描画し、決まった位置の画素で確かめます。
 - WPF プロジェクトでは暗黙の using に `System.IO` が含まれないため、必要に応じて明示的に `using` してください。
 
 ### テスト用ヘルパー（`MCLibsTests/Helpers/`）
@@ -45,6 +46,7 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 | `TestZip` | ダミー jar / リソースパック（zip）の作成。テキスト・単色 PNG・ディレクトリエントリを追加できる |
 | `TestMinecraft` | `.minecraft` 構成（`versions/` の jar・バージョン JSON、`assets/indexes`、`assets/objects`）の作成 |
 | `TestJson` | JSON 文字列を `object`（`JsonElement`）に変換する。モデル系クラスのコンストラクタ引数の作成に使う |
+| `StaThread` | 処理を新しい STA スレッドで実行して終わるまで待ち、例外を呼び出し元に投げ直す（WPF の要素を使うテスト用） |
 | `TestRegion` | リージョンファイル（.mca）の作成。チャンクごとに座標・圧縮形式・NBT を指定する |
 | `TestMCA` | MCA Reborn のダミー jar（mods.toml・カラーマップ・スキン用テクスチャ）、`level.dat`、`mca_villages.dat`、村人のエンティティ NBT、エンティティのチャンク NBT の作成。村人の NBT は A 形式（`CreateVillagerNbt`）・B 形式（`CreateTransitionalVillagerNbt`）・C 形式（`CreateV1VillagerNbt`）で作れ、3つとも同じ村人を表す（A・B 形式を変換すると C 形式と同じ値になる）。村人の装備（`HandItems`・`ArmorItems`）は空のスロットで作る。`CreateItemNbt` で 1.20.1 の形式のアイテムの NBT を作れる。`CreateLevelDat` は Minecraft のバージョン（`Data.Version.Name`）も書ける。村は `CreateVillagesDat` に名前・住民・建物の範囲の組を渡すと、村 ID 1 からの連番・建物の種類 `house` で作る。`CreateVillageNbt`（村1件。ID・建物の種類も指定できる）と `CreateReputationNbt`（`reputation`）で作った NBT を渡すこともできる |
 | `MCAStringsCultureScope`、`MCAStringsCultureCollection` | テスト中だけ `MCAStrings.Culture`（MCALib の表示言語）を切り替えて戻す。表示言語は静的な状態のため、切り替えるテストクラスには `[Collection(MCAStringsCultureCollection.Name)]` を付けて並列実行しない。日本語の文言を確かめるテストは、既定（未指定＝日本語）を前提にしてよい |
