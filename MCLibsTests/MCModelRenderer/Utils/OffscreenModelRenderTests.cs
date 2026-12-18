@@ -65,6 +65,22 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Throws<ArgumentOutOfRangeException>(() => new OffscreenModelRender(size));
         }
 
+        [Fact]
+        public void Constructor_StartD3DFails_ThrowsAndAnotherInstanceCanRender()
+        {
+            // Direct3D 11 のテクスチャの上限（16384）を超える大きさでは、準備（StartD3D）が失敗する。
+            // 作った部品を破棄してから例外を投げ直し、その後に作った部品は普通に描画できる
+            StaThread.Run(() =>
+            {
+                Assert.Throws<SharpDX.SharpDXException>(() => new OffscreenModelRender(20000));
+
+                using var model = CreateCubeModel();
+                using var render = new OffscreenModelRender(64);
+                using Mat<Vec4b> image = render.Render(model);
+                Assert.Equal(255, image.GetIndexer()[32, 32].Item3);
+            });
+        }
+
         // ── Render ────────────────────────────────────────────────────────────
 
         [Fact]

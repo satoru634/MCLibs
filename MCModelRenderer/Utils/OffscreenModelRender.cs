@@ -75,23 +75,41 @@ namespace MCModelRenderer.Utils
             ArgumentOutOfRangeException.ThrowIfLessThan(size, 16);
 
             Size = size;
-            _render = new ModelRender(false);
-            _render.Resize(size, size);
-            _renderHost = new DefaultRenderHost();
-            _viewport = new ViewportCore(_renderHost)
+            var render = new ModelRender(false);
+            render.Resize(size, size);
+
+            // 準備（StartD3D など）が例外になったら、作った部品を破棄してから投げ直す（GPU の資源とスレッドを残さない）
+            DefaultRenderHost? renderHost = null;
+            ViewportCore? viewport = null;
+            try
             {
-                EffectsManager = _render.EffectsManager,
-                CameraCore = new OrthographicCameraCore
+                renderHost = new DefaultRenderHost();
+                viewport = new ViewportCore(renderHost)
                 {
-                    Position = new SharpDX.Vector3(0, 0, 10),
-                    LookDirection = new SharpDX.Vector3(0, 0, -1),
-                    UpDirection = new SharpDX.Vector3(0, 1, 0),
-                    Width = ModelRender.OrthographicWidth,
-                },
-                ShowCoordinateSystem = false,
-                ShowViewCube = false,
-            };
-            _viewport.StartD3D(size, size);
+                    EffectsManager = render.EffectsManager,
+                    CameraCore = new OrthographicCameraCore
+                    {
+                        Position = new SharpDX.Vector3(0, 0, 10),
+                        LookDirection = new SharpDX.Vector3(0, 0, -1),
+                        UpDirection = new SharpDX.Vector3(0, 1, 0),
+                        Width = ModelRender.OrthographicWidth,
+                    },
+                    ShowCoordinateSystem = false,
+                    ShowViewCube = false,
+                };
+                viewport.StartD3D(size, size);
+            }
+            catch
+            {
+                viewport?.Dispose();
+                renderHost?.Dispose();
+                render.EffectsManager.Dispose();
+                throw;
+            }
+
+            _render = render;
+            _renderHost = renderHost;
+            _viewport = viewport;
         }
 
         /// <summary>
