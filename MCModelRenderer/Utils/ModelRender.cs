@@ -39,6 +39,11 @@ namespace MCModelRenderer.Utils
         public Camera ViewportCamera { get; set; }
 
         /// <summary>
+        /// 平行投影のカメラに写す幅（ブロック1つ分の 16 に、少し余白を足す）
+        /// </summary>
+        internal const float OrthographicWidth = 16.5f;
+
+        /// <summary>
         /// レンダリングする幅
         /// </summary>
         private int _width { get; set; }
@@ -130,21 +135,10 @@ namespace MCModelRenderer.Utils
             viewport.BackgroundColor = ColorConverter.StringToWpfColor(backgroundColor);
 
             // ライト追加
-            viewport.Items.Add(new DirectionalLight3D
+            foreach (var light in CreateLights())
             {
-                Direction = new Vector3D(0, 10, 0),
-                Color = Colors.Gray,
-            });
-            viewport.Items.Add(new DirectionalLight3D
-            {
-                Direction = new Vector3D(-1, 3, 8),
-                Color = Colors.White,
-            });
-            viewport.Items.Add(new DirectionalLight3D
-            {
-                Direction = new Vector3D(0, -1, 10),
-                Color = Color.FromRgb(0x60, 0x60, 0x60),
-            });
+                viewport.Items.Add(light);
+            }
 
             // モデル生成
             foreach (var item in Generate3DModel())
@@ -157,6 +151,32 @@ namespace MCModelRenderer.Utils
             viewport.Arrange(new System.Windows.Rect(0, 0, _width, _height));
             viewport.UpdateLayout();
             return;
+        }
+
+        /// <summary>
+        /// 描画に使うライトを作る（<see cref="Render"/> と <see cref="OffscreenModelRender"/> で共通）。
+        /// </summary>
+        /// <returns>ライトのリスト</returns>
+        internal static List<Element3D> CreateLights()
+        {
+            return new List<Element3D>
+            {
+                new DirectionalLight3D
+                {
+                    Direction = new Vector3D(0, 10, 0),
+                    Color = Colors.Gray,
+                },
+                new DirectionalLight3D
+                {
+                    Direction = new Vector3D(-1, 3, 8),
+                    Color = Colors.White,
+                },
+                new DirectionalLight3D
+                {
+                    Direction = new Vector3D(0, -1, 10),
+                    Color = Color.FromRgb(0x60, 0x60, 0x60),
+                },
+            };
         }
 
         /// <summary>
@@ -210,7 +230,7 @@ namespace MCModelRenderer.Utils
                     Position = new Point3D(0, 0, 10),
                     LookDirection = new Vector3D(0, 0, -1),
                     UpDirection = new Vector3D(0, 1, 0),
-                    Width = 16.5
+                    Width = OrthographicWidth
                 };
 
             return;
@@ -219,8 +239,11 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// 3Dモデルを生成する。
         /// </summary>
+        /// <remarks>
+        /// <see cref="OffscreenModelRender"/> からも使う。
+        /// </remarks>
         /// <returns>生成されたGeometryModel3Dのリスト</returns>
-        private List<Element3D> Generate3DModel()
+        internal List<Element3D> Generate3DModel()
         {
             List<Element3D> geoModels = new List<Element3D>();
 

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using MCLibsTests.Helpers;
 using MCModelRenderer.Utils;
 using OpenCvSharp;
@@ -42,6 +44,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
                       "block.minecraft.stone": "Stone",
                       "block.minecraft.stone.desc": "Stone Description",
                       "block.minecraft.grass_block": "Grass Block",
+                      "block.minecraft.glazed": "Glazed",
                       "item.minecraft.apple": "Apple",
                       "item.minecraft.two_layer": "Two Layer",
                       "item.minecraft.no_model": "No Model",
@@ -61,6 +64,19 @@ namespace MCLibsTests.MCModelRenderer.Utils
                     {
                       "elements": [ { "from": [0, 0, 0], "to": [16, 16, 16], "faces": { "up": { "texture": "#up" } } } ],
                       "display": { "gui": { "rotation": [30, 225, 0], "scale": [0.625, 0.625, 0.625] } }
+                    }
+                    """);
+
+                // 親（block/cube）と自分の両方に elements があるモデル（彩釉テラコッタと同じ形）:
+                // item/glazed → block/glazed → block/template_glazed（elements あり） → block/cube（elements あり）
+                zip.AddText("assets/minecraft/models/item/glazed.json", """{ "parent": "minecraft:block/glazed" }""");
+                zip.AddText("assets/minecraft/models/block/glazed.json",
+                    """{ "parent": "minecraft:block/template_glazed", "textures": { "pattern": "minecraft:block/stone" } }""");
+                zip.AddText("assets/minecraft/models/block/template_glazed.json",
+                    """
+                    {
+                      "parent": "block/cube",
+                      "elements": [ { "from": [0, 0, 0], "to": [16, 16, 16], "faces": { "up": { "texture": "#pattern" } } } ]
                     }
                     """);
 
@@ -121,12 +137,12 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             Assert.Equal(
                 [
-                    "minecraft:allay_spawn_egg", "minecraft:apple", "minecraft:grass_block", "minecraft:no_model",
+                    "minecraft:allay_spawn_egg", "minecraft:apple", "minecraft:glazed", "minecraft:grass_block", "minecraft:no_model",
                     "minecraft:stone", "minecraft:two_layer", "minecraft:unknown_spawn_egg",
                 ],
                 loader.ItemIDList);
             Assert.Equal(
-                ["Allay Spawn Egg", "Apple", "Grass Block", "No Model", "Stone", "Two Layer", "Unknown Spawn Egg"],
+                ["Allay Spawn Egg", "Apple", "Glazed", "Grass Block", "No Model", "Stone", "Two Layer", "Unknown Spawn Egg"],
                 loader.ItemNameList);
         }
 
@@ -166,6 +182,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
                   "block.minecraft.stone": "石",
                   "block.minecraft.stone.desc": "石の説明",
                   "block.minecraft.grass_block": "草ブロック",
+                  "block.minecraft.glazed": "彩釉",
                   "item.minecraft.apple": "リンゴ",
                   "item.minecraft.two_layer": "2層",
                   "item.minecraft.no_model": "モデルなし",
@@ -274,6 +291,17 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal("minecraft:block/stone", loader.Model.Textures["all"]);
             Assert.Equal("#all", loader.Model.Textures["up"]);
             Assert.True(loader.Model.Displays.ContainsKey("gui"));
+        }
+
+        [Fact(Skip = "既知の不具合: 親のモデルの elements も足してしまう（Minecraft では子の elements が親の elements を置き換える）。彩釉テラコッタが描画できない")]
+        public void LoadModel_ChildAndParentHaveElements_UsesOnlyChildElements()
+        {
+            using var loader = new BlockModelLoarder(_jarPath, "en_us", Version);
+
+            loader.LoadModel("Glazed");
+
+            var element = Assert.Single(loader.Model.Elements);
+            Assert.Equal("#pattern", element.Faces["up"].Texture);
         }
 
         [Fact]
@@ -419,6 +447,20 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Empty(loader.ItemNameList);
             Assert.Empty(loader.Model.ModelFilePath);
             Assert.False(loader.ExsistsItemID("minecraft:stone"));
+        }
+
+        [Fact]
+        public void Dispose_FromFinalizerWithoutFields_DoesNotThrow()
+        {
+            // コンストラクターの途中で例外になり、フィールドが null のままのインスタンスを、ファイナライザーと同じ引数で破棄する。
+            // 例外になると、ファイナライザーのスレッドでプロセスが落ちる
+            var loader = (BlockModelLoarder)RuntimeHelpers.GetUninitializedObject(typeof(BlockModelLoarder));
+            GC.SuppressFinalize(loader);
+            MethodInfo dispose = typeof(BlockModelLoarder).GetMethod("Dispose", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(bool)])!;
+
+            var exception = Record.Exception(() => dispose.Invoke(loader, [false]));
+
+            Assert.Null(exception);
         }
 
         [Fact]
