@@ -18,7 +18,8 @@ namespace MCModelRenderer.Utils
     /// アイコンの大きさに拡大・縮小して使う。
     /// </para>
     /// <para>
-    /// 作ったアイコンは <c>&lt;キャッシュのフォルダ&gt;/&lt;名前空間&gt;_&lt;名前&gt;.png</c>（名前の / は _ にする）に保存し、次からはそれを使う。
+    /// 作ったアイコンは <c>&lt;キャッシュのフォルダ&gt;/&lt;アイコンの大きさ&gt;/&lt;名前空間&gt;+&lt;名前&gt;.png</c>（名前の / は + にする）に保存し、次からはそれを使う。
+    /// + は名前空間にも名前にも使えない文字なので、ID ごとに別のファイルになる。大きさごとにフォルダを分けるので、大きさの違うインスタンスで同じフォルダを使ってもよい。
     /// エンチャントの光沢や染色の色など、NBT によって変わる見た目は扱わず、基本のアイコンにする。
     /// </para>
     /// <para>
@@ -125,7 +126,7 @@ namespace MCModelRenderer.Utils
         /// <param name="vanillaJarPath">Minecraft 本体の jar のパス（例: &lt;.minecraft&gt;/versions/1.20.1/1.20.1.jar）。無いときは名前空間 minecraft のアイテムのアイコンを作れない</param>
         /// <param name="modsPath">MOD の jar があるフォルダのパス（例: &lt;ゲームディレクトリ&gt;/mods）。空・無いときは MOD のアイテムのアイコンを作れない</param>
         /// <param name="version">Minecraft のバージョン（例: 1.20.1）</param>
-        /// <param name="cacheDirectory">作ったアイコンを保存するフォルダ（このクラス専用のフォルダにすること。<see cref="ClearCacheAsync"/> でその中の PNG ファイルを消す）</param>
+        /// <param name="cacheDirectory">作ったアイコンを保存するフォルダ（このクラス専用のフォルダにすること。<see cref="ClearCacheAsync"/> でその中（下のフォルダも含む）の PNG ファイルを消す）</param>
         /// <param name="iconSize">アイコンの大きさ（画素。<see cref="MinIconSize"/> 以上）</param>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="iconSize"/> が <see cref="MinIconSize"/> より小さい</exception>
         public ItemIconProvider(string vanillaJarPath, string modsPath, string version, string cacheDirectory, int iconSize = 64)
@@ -181,7 +182,7 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
-        /// 保存したアイコン（キャッシュのフォルダの PNG ファイル）を消し、次に頼まれたときに作り直すようにする（jar を更新したときのため）。
+        /// 保存したアイコン（キャッシュのフォルダとその下のフォルダの PNG ファイル。ほかの大きさのアイコンも消す）を消し、次に頼まれたときに作り直すようにする（jar を更新したときのため）。
         /// </summary>
         /// <remarks>
         /// 先に頼まれたアイコンを作り終えてから消す。消せないファイルは残す。
@@ -315,14 +316,29 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
-        /// アイコンのファイル名を作る（&lt;名前空間&gt;_&lt;名前&gt;.png。名前の / は _ にする）。
+        /// アイコンのファイル名を作る（&lt;名前空間&gt;+&lt;名前&gt;.png。名前の / は + にする）。
         /// </summary>
+        /// <remarks>
+        /// + は名前空間にも名前にも使えない文字（<see cref="TryParseId"/>）なので、最初の + で名前空間と名前に分けられ、ID ごとに別の名前になる
+        /// （区切りを _ にすると、a:b_c と a_b:c が同じ名前になる）。名前に / が無いので、キャッシュのフォルダの外を指すこともない。
+        /// </remarks>
         /// <param name="nameSpace">名前空間</param>
         /// <param name="path">名前</param>
         /// <returns>ファイル名</returns>
         internal static string GetCacheFileName(string nameSpace, string path)
         {
-            return $"{nameSpace}_{path.Replace('/', '_')}.png";
+            return $"{nameSpace}+{path.Replace('/', '+')}.png";
+        }
+
+        /// <summary>
+        /// アイコンを保存するパスを作る（&lt;キャッシュのフォルダ&gt;/&lt;アイコンの大きさ&gt;/&lt;ファイル名&gt;）。
+        /// </summary>
+        /// <param name="nameSpace">名前空間</param>
+        /// <param name="path">名前</param>
+        /// <returns>パス</returns>
+        internal string GetCachePath(string nameSpace, string path)
+        {
+            return Path.Combine(CacheDirectory, IconSize.ToString(System.Globalization.CultureInfo.InvariantCulture), GetCacheFileName(nameSpace, path));
         }
 
         /// <summary>
@@ -450,7 +466,7 @@ namespace MCModelRenderer.Utils
         /// <returns>PNG ファイルのパス。作れなかったときは null</returns>
         private string? CreateIcon(string nameSpace, string path)
         {
-            string cachePath = Path.Combine(CacheDirectory, GetCacheFileName(nameSpace, path));
+            string cachePath = GetCachePath(nameSpace, path);
             if (File.Exists(cachePath))
             {
                 return cachePath;
@@ -619,7 +635,7 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
-        /// キャッシュのフォルダの PNG ファイルを消す。消せないファイルは残す。
+        /// キャッシュのフォルダとその下のフォルダ（アイコンの大きさごと）の PNG ファイルを消す。消せないファイルは残す。
         /// </summary>
         private void DeleteCacheFiles()
         {
@@ -628,7 +644,7 @@ namespace MCModelRenderer.Utils
                 return;
             }
 
-            foreach (string file in Directory.EnumerateFiles(CacheDirectory, "*.png"))
+            foreach (string file in Directory.EnumerateFiles(CacheDirectory, "*.png", SearchOption.AllDirectories))
             {
                 try
                 {

@@ -125,6 +125,14 @@ namespace MCLibsTests.MCModelRenderer.Utils
             return new ItemIconProvider(_vanillaJar, _modsPath, Version, _cache, iconSize);
         }
 
+        /// <summary>
+        /// アイコンを保存するパス（&lt;キャッシュ&gt;/&lt;大きさ&gt;/&lt;ファイル名&gt;）
+        /// </summary>
+        private string IconPath(int size, string fileName)
+        {
+            return Path.Combine(_cache, size.ToString(), fileName);
+        }
+
         private static Mat<Vec4b> ReadPng(string path)
         {
             using Mat mat = Cv2.ImDecode(File.ReadAllBytes(path), ImreadModes.Unchanged);
@@ -165,7 +173,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             string? path = await provider.GetIconPathAsync("minecraft:apple");
 
-            Assert.Equal(Path.Combine(_cache, "minecraft_apple.png"), path);
+            Assert.Equal(IconPath(32, "minecraft+apple.png"), path);
             using Mat<Vec4b> icon = ReadPng(path!);
             Assert.Equal(new Size(32, 32), icon.Size());
             Assert.Equal(new Vec4b(0, 0, 255, 255), icon.GetIndexer()[31, 31]);
@@ -178,7 +186,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             string? path = await provider.GetIconPathAsync("apple");
 
-            Assert.Equal(Path.Combine(_cache, "minecraft_apple.png"), path);
+            Assert.Equal(IconPath(32, "minecraft+apple.png"), path);
         }
 
         [Fact]
@@ -200,7 +208,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             string? path = await provider.GetIconPathAsync("minecraft:stone");
 
-            Assert.Equal(Path.Combine(_cache, "minecraft_stone.png"), path);
+            Assert.Equal(IconPath(64, "minecraft+stone.png"), path);
             using Mat<Vec4b> icon = ReadPng(path!);
             Assert.Equal(new Size(64, 64), icon.Size());
             Assert.Equal(0, icon.GetIndexer()[0, 0].Item3);
@@ -214,7 +222,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             string? path = await provider.GetIconPathAsync("testmod:gem");
 
-            Assert.Equal(Path.Combine(_cache, "testmod_gem.png"), path);
+            Assert.Equal(IconPath(32, "testmod+gem.png"), path);
             using Mat<Vec4b> icon = ReadPng(path!);
             Assert.Equal(new Vec4b(255, 0, 0, 255), icon.GetIndexer()[16, 16]);
         }
@@ -283,8 +291,8 @@ namespace MCLibsTests.MCModelRenderer.Utils
         public async Task GetIconPathAsync_SavedIconExists_UsesSavedFile()
         {
             // 保存済みのアイコン（青）があれば作り直さない
-            Directory.CreateDirectory(_cache);
-            string saved = Path.Combine(_cache, "minecraft_apple.png");
+            string saved = IconPath(32, "minecraft+apple.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
             File.WriteAllBytes(saved, TestZip.EncodePng(Blue, 32));
             using var provider = CreateProvider();
 
@@ -293,6 +301,23 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal(saved, path);
             using Mat<Vec4b> icon = ReadPng(path!);
             Assert.Equal(new Vec4b(255, 0, 0, 255), icon.GetIndexer()[0, 0]);
+        }
+
+        [Fact]
+        public async Task GetIconPathAsync_DifferentIconSizeSharingCache_CreatesIconOfEachSize()
+        {
+            // 大きさの違うインスタンスで同じフォルダを使っても、ほかの大きさのアイコンは返さない
+            using var small = CreateProvider(16);
+            using var large = CreateProvider(48);
+
+            string? smallPath = await small.GetIconPathAsync("minecraft:apple");
+            string? largePath = await large.GetIconPathAsync("minecraft:apple");
+
+            Assert.NotEqual(smallPath, largePath);
+            using Mat<Vec4b> smallIcon = ReadPng(smallPath!);
+            using Mat<Vec4b> largeIcon = ReadPng(largePath!);
+            Assert.Equal(new Size(16, 16), smallIcon.Size());
+            Assert.Equal(new Size(48, 48), largeIcon.Size());
         }
 
         [Fact]
@@ -346,10 +371,15 @@ namespace MCLibsTests.MCModelRenderer.Utils
             string? path = await provider.GetIconPathAsync("minecraft:apple");
             string other = Path.Combine(_cache, "memo.txt");
             File.WriteAllText(other, "PNG 以外は消さない");
+            using (var large = CreateProvider(48))
+            {
+                await large.GetIconPathAsync("minecraft:apple");
+            }
 
             await provider.ClearCacheAsync();
 
             Assert.False(File.Exists(path));
+            Assert.False(File.Exists(IconPath(48, "minecraft+apple.png")));   // ほかの大きさのアイコンも消す
             Assert.True(File.Exists(other));
             Assert.Equal(path, await provider.GetIconPathAsync("minecraft:apple"));
             Assert.True(File.Exists(path));
@@ -450,11 +480,23 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Theory]
-        [InlineData("minecraft", "iron_sword", "minecraft_iron_sword.png")]
-        [InlineData("testmod", "tools/gem", "testmod_tools_gem.png")]
+        [InlineData("minecraft", "iron_sword", "minecraft+iron_sword.png")]
+        [InlineData("testmod", "tools/gem", "testmod+tools+gem.png")]
         public void GetCacheFileName_ReplacesSlash(string nameSpace, string path, string expected)
         {
             Assert.Equal(expected, ItemIconProvider.GetCacheFileName(nameSpace, path));
+        }
+
+        [Theory]
+        [InlineData("a:b_c", "a_b:c")]
+        [InlineData("a:b/c", "a:b_c")]
+        [InlineData("a:b/c", "a.b:c")]
+        public void GetCacheFileName_DifferentIds_ReturnsDifferentNames(string id1, string id2)
+        {
+            Assert.True(ItemIconProvider.TryParseId(id1, out string nameSpace1, out string path1));
+            Assert.True(ItemIconProvider.TryParseId(id2, out string nameSpace2, out string path2));
+
+            Assert.NotEqual(ItemIconProvider.GetCacheFileName(nameSpace1, path1), ItemIconProvider.GetCacheFileName(nameSpace2, path2));
         }
 
         [Fact]
