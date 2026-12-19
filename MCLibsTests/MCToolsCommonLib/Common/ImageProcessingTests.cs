@@ -45,6 +45,61 @@ namespace MCLibsTests.MCToolsCommonLib.Common
         }
 
         [Fact]
+        public void ImageOverlay_OverlayLargerThanBase_DrawsOnlyInsideBase()
+        {
+            // はみ出す部分は書き込まない（書き込むと、元の画像の外のメモリを壊す）
+            using var overlay = CreateImage(4, 4, new Vec4b(255, 255, 255, 255));
+            var baseImg = CreateImage(2, 2, new Vec4b(0, 0, 0, 255));
+
+            ImageProcessing.ImageOverlay(overlay, ref baseImg);
+
+            var indexer = baseImg.GetIndexer();
+            Assert.Equal(new Vec4b(255, 255, 255, 255), indexer[0, 0]);
+            Assert.Equal(new Vec4b(255, 255, 255, 255), indexer[1, 1]);
+            Assert.Equal(new Size(2, 2), baseImg.Size());
+            baseImg.Dispose();
+        }
+
+        [Fact]
+        public void ImageOverlay_DrawStartOutsideBase_DrawsOnlyOverlappingPart()
+        {
+            using var overlay = CreateImage(2, 2, new Vec4b(255, 255, 255, 255));
+            var baseImg = CreateImage(3, 3, new Vec4b(0, 0, 0, 255));
+
+            ImageProcessing.ImageOverlay(overlay, ref baseImg, new Point(-1, 2));
+
+            var indexer = baseImg.GetIndexer();
+            Assert.Equal(new Vec4b(255, 255, 255, 255), indexer[2, 0]);   // オーバーレイの (1, 0) が置かれる
+            Assert.Equal(new Vec4b(0, 0, 0, 255), indexer[2, 1]);
+            Assert.Equal(new Vec4b(0, 0, 0, 255), indexer[1, 0]);
+            baseImg.Dispose();
+        }
+
+        [Fact]
+        public void ImageOverlay_EmptyBase_DoesNothing()
+        {
+            using var overlay = CreateImage(2, 2, new Vec4b(255, 255, 255, 255));
+            var baseImg = new Mat<Vec4b>();
+
+            ImageProcessing.ImageOverlay(overlay, ref baseImg);
+
+            Assert.True(baseImg.Empty());
+            baseImg.Dispose();
+        }
+
+        [Fact]
+        public void ImageOverlay_EmptyOverlay_KeepsBase()
+        {
+            using var overlay = new Mat<Vec4b>();
+            var baseImg = CreateImage(2, 2, new Vec4b(1, 2, 3, 255));
+
+            ImageProcessing.ImageOverlay(overlay, ref baseImg);
+
+            Assert.Equal(new Vec4b(1, 2, 3, 255), baseImg.GetIndexer()[1, 1]);
+            baseImg.Dispose();
+        }
+
+        [Fact]
         public void ImageOverlay_WithDrawStart_DrawsAtOffset()
         {
             using var overlay = CreateImage(1, 1, new Vec4b(255, 255, 255, 255));

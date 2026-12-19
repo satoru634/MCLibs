@@ -50,7 +50,11 @@
 
 - バイオームの色は `colorset.json` の固定値です。1.21.4 以降では反映されない場合があります。
 - ブロックエンティティ（チェスト、ベッドなど）は描画されません。
-- **既知の不具合**: `BlockModelLoarder` は、親のモデルの `elements` も足してしまいます（Minecraft では、子に `elements` があれば親の `elements` は使われない）。そのため、親（`block/cube`）と自分の両方に `elements` がある彩釉テラコッタ（`template_glazed_terracotta`）は、親の面が参照するテクスチャ（`#up` など）が無く、`ModelRender.Generate3DModel` が `KeyNotFoundException` になります（1.20.1 のバニラでは16個）。再現テストは `BlockModelLoarderTests.LoadModel_ChildAndParentHaveElements_UsesOnlyChildElements`（Skip）です。
+- `BlockModelLoarder` は、以前は親のモデルの `elements` も足していたため、彩釉テラコッタが描画できませんでした（修正済み。Minecraft と同じく子の `elements` で置き換える）。
+- `ItemIconProvider` は、ゲームでプログラムが描くアイテム（`builtin/entity` のベッド・旗・チェスト・シュルカーボックス・頭・盾など）のアイコンを作れません。MOD のスポーンエッグは、ゲームでは色をプログラムで付けるため、`colorset.json` に色が無く灰色になります。染色・ポーションの色・エンチャントの光沢など、NBT で変わる見た目も扱いません（染めていない革の防具の色 `A06540` だけは `colorset.json` にあります）。
+- `ItemIconProvider` は、作れなかったアイテムをファイルに残さないので、インスタンスを作り直すたびにモデルを探し直します（1個あたり約 40 ms。jar を開き直すため）。アイコンのファイル名は `<名前空間>_<名前>.png` なので、名前空間と名前の区切りが `_` の位置で入れ替わる ID（`a:b_c` と `a_b:c`）は同じファイルになります。
+- `ImageProcessing.ImageOverlay` は、元の画像からはみ出す部分を描きません。`Mat<Vec4b>` のインデクサーは範囲を確かめずにメモリへ書き込むため、以前は大きさの違うテクスチャ（MOD の高解像度の層）や空の画像を重ねると、ネイティブのメモリを壊してプロセスが落ちました（`Internal CLR error (0x80131506)`・セグメンテーション違反）。
+- `OffscreenModelRender` を破棄し忘れても、プロセスは終われます（HelixToolkit の render host のフォアグラウンドのスレッドを、リフレクションでバックグラウンドにしているため。architecture.md）。HelixToolkit の版を上げてフィールドが見つからなくなると、破棄しない `OffscreenModelRender`（`ItemIconProvider` が持つものも）があるとアプリを閉じても終わらなくなります。
 - `OffscreenModelRender` は、作り直すたびに GPU のドライバーのスレッドが残ります（NVIDIA の環境で、1つあたり約 53 本）。HelixToolkit 2.27.0 の `ViewportCore`・`DefaultRenderHost` で2回以上描画すると、描画の部品・効果の部品・シーンのノードをすべて破棄し、SharpDX のオブジェクトがすべて解放されていても、Direct3D のデバイスの参照が1つ残るためです（1回だけなら残らない。`ClearState`・`Flush` や、2D の描画を止めても変わらない）。1つのインスタンスを使い回せば増えません。
 - `BlockModelLoarder` のファイナライザー（`Dispose(false)`）は、ほかのオブジェクトに触りません。以前はリストを空にしていたため、コンストラクターの途中で例外になったインスタンス（フィールドが null）のファイナライザーが `NullReferenceException` になり、テストの実行中にプロセスが止まることがありました。
 - `MCToolsCommonLib` にはリージョン/NBT 関連など、MCItemViewer では使わない機能も含まれます。他ツールで使われている可能性があるため、未使用に見えても削除しないでください。

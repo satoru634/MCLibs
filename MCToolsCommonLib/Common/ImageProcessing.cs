@@ -12,15 +12,31 @@ namespace MCToolsCommonLib.Common
         /// <summary>
         /// 指定された画像をオーバーレイする。
         /// </summary>
+        /// <remarks>
+        /// 元の画像からはみ出す部分は描かない（インデクサーは範囲を確かめずにメモリへ書き込むため、はみ出すとメモリを壊す）。
+        /// どちらかの画像が空のときは何もしない。
+        /// </remarks>
         /// <param name="overlayImg">オーバーレイする画像</param>
         /// <param name="baseImg">元の画像</param>
+        /// <param name="drawStart">オーバーレイする画像の左上を置く、元の画像の位置</param>
         static public void ImageOverlay(in Mat<Vec4b> overlayImg, ref Mat<Vec4b> baseImg, Point drawStart = new Point())
         {
+            if (overlayImg.Empty() || baseImg.Empty())
+            {
+                return;
+            }
+
+            // 元の画像に収まる範囲（オーバーレイする画像の座標）
+            int startX = Math.Max(0, -drawStart.X);
+            int startY = Math.Max(0, -drawStart.Y);
+            int endX = Math.Min(overlayImg.Width, baseImg.Width - drawStart.X);
+            int endY = Math.Min(overlayImg.Height, baseImg.Height - drawStart.Y);
+
             var baseIndexer = baseImg.GetIndexer();
             var overlayIndexer = overlayImg.GetIndexer();
-            for (int x = 0; x < overlayImg.Width; x++)
+            for (int x = startX; x < endX; x++)
             {
-                for (int y = 0; y < overlayImg.Height; y++)
+                for (int y = startY; y < endY; y++)
                 {
                     // アルファ値が0の場合、オーバーレイを適用しない
                     if (overlayIndexer[y, x].Item3 == 0)

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using MCLibsTests.Helpers;
 using MCModelRenderer.MCModels;
@@ -120,6 +121,24 @@ namespace MCLibsTests.MCModelRenderer.Utils
                 Assert.True(IsRed(pixels[12, 32]), $"上の面: {pixels[12, 32]}");
                 Assert.True(IsBlue(pixels[40, 16]), $"左の側面: {pixels[40, 16]}");
                 Assert.True(IsBlue(pixels[40, 48]), $"右の側面: {pixels[40, 48]}");
+            });
+        }
+
+        [Fact]
+        public void Constructor_MakesRenderHostThreadBackground()
+        {
+            // HelixToolkit の render host の処理用のスレッドはフォアグラウンドで、破棄し忘れるとプロセスが終われないため、
+            // バックグラウンドにしてある（非公開のフィールドなので、HelixToolkit の版を上げて見つからなくなったら、このテストで分かる）
+            StaThread.Run(() =>
+            {
+                using var render = new OffscreenModelRender(16);
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                object? renderHost = typeof(OffscreenModelRender).GetField("_renderHost", flags)?.GetValue(render);
+                object? parallelThread = renderHost?.GetType().GetField("parallelThread", flags)?.GetValue(renderHost);
+                var thread = parallelThread?.GetType().GetField("jobThread", flags)?.GetValue(parallelThread) as Thread;
+
+                Assert.NotNull(thread);
+                Assert.True(thread.IsBackground);
             });
         }
 

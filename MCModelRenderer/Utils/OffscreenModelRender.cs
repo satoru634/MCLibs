@@ -25,6 +25,10 @@ namespace MCModelRenderer.Utils
     /// </para>
     /// <para>
     /// 描画の部品は WPF の要素なので、インスタンスを作ったスレッド（STA スレッド）から使うこと。Direct3D 11 が使える環境が必要。
+    /// 別のスレッドで作った別のインスタンスと同時に使わないよう、作成・描画・破棄はプロセス全体で1つずつ行う（HelixToolkit が内部で共有している状態が壊れるため）。
+    /// </para>
+    /// <para>
+    /// 破棄し忘れてもプロセスが終われるよう、HelixToolkit の render host のスレッドはバックグラウンドにする（<see cref="MakeHostThreadBackground"/>）。
     /// </para>
     /// <para>
     /// インスタンスは作り直さず、1つを使い回すこと。HelixToolkit（2.27.0）では、2回以上描画した描画の部品を破棄しても
@@ -50,6 +54,12 @@ namespace MCModelRenderer.Utils
         private readonly ModelRender _render;
 
         /// <summary>
+        /// 描画の部品の作成・描画・破棄を、プロセス全体で1つずつ行うためのオブジェクト。
+        /// HelixToolkit の部品を複数のスレッドで同時に使うと、内部で共有している状態が壊れ、描画が失敗したり何も描かれなかったりする
+        /// </summary>
+        private static readonly object s_renderLock = new object();
+
+        /// <summary>
         /// 破棄したかどうか
         /// </summary>
         private bool _disposed;
@@ -73,43 +83,46 @@ namespace MCModelRenderer.Utils
         {
             // テクスチャの倍率は 2 の累乗を 16 で割った値なので、16 未満では倍率が 0 になる
             ArgumentOutOfRangeException.ThrowIfLessThan(size, 16);
-
-            Size = size;
-            var render = new ModelRender(false);
-            render.Resize(size, size);
-
-            // 準備（StartD3D など）が例外になったら、作った部品を破棄してから投げ直す（GPU の資源とスレッドを残さない）
-            DefaultRenderHost? renderHost = null;
-            ViewportCore? viewport = null;
-            try
+            lock (s_renderLock)
             {
-                renderHost = new DefaultRenderHost();
-                viewport = new ViewportCore(renderHost)
+                Size = size;
+                var render = new ModelRender(false);
+                render.Resize(size, size);
+
+                // 準備（StartD3D など）が例外になったら、作った部品を破棄してから投げ直す（GPU の資源とスレッドを残さない）
+                DefaultRenderHost? renderHost = null;
+                ViewportCore? viewport = null;
+                try
                 {
-                    EffectsManager = render.EffectsManager,
-                    CameraCore = new OrthographicCameraCore
+                    renderHost = new DefaultRenderHost();
+                    viewport = new ViewportCore(renderHost)
                     {
-                        Position = new SharpDX.Vector3(0, 0, 10),
-                        LookDirection = new SharpDX.Vector3(0, 0, -1),
-                        UpDirection = new SharpDX.Vector3(0, 1, 0),
-                        Width = ModelRender.OrthographicWidth,
-                    },
-                    ShowCoordinateSystem = false,
-                    ShowViewCube = false,
-                };
-                viewport.StartD3D(size, size);
-            }
-            catch
-            {
-                viewport?.Dispose();
-                renderHost?.Dispose();
-                render.EffectsManager.Dispose();
-                throw;
-            }
+                        EffectsManager = render.EffectsManager,
+                        CameraCore = new OrthographicCameraCore
+                        {
+                            Position = new SharpDX.Vector3(0, 0, 10),
+                            LookDirection = new SharpDX.Vector3(0, 0, -1),
+                            UpDirection = new SharpDX.Vector3(0, 1, 0),
+                            Width = ModelRender.OrthographicWidth,
+                        },
+                        ShowCoordinateSystem = false,
+                        ShowViewCube = false,
+                    };
+                    viewport.StartD3D(size, size);
+                    MakeHostThreadBackground(renderHost);
+                }
+                catch
+                {
+                    viewport?.Dispose();
+                    renderHost?.Dispose();
+                    render.EffectsManager.Dispose();
+                    throw;
+                }
 
-            _render = render;
-            _renderHost = renderHost;
-            _viewport = viewport;
+                _render = render;
+                _renderHost = renderHost;
+                _viewport = viewport;
+            }
         }
 
         /// <summary>
@@ -123,39 +136,41 @@ namespace MCModelRenderer.Utils
         /// <returns>描画した画像（<see cref="Size"/> × <see cref="Size"/>。呼び出し側で破棄する）</returns>
         public Mat<Vec4b> Render(BlockModel model)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            _render.SetModel(model);
-
-            // ライトとモデルの要素は描画のたびに作るので、描画が終わったら（失敗しても）外して破棄する。
-            // Items.Clear は外す（Detach）だけで破棄しないため、GPU の資源（頂点・テクスチャ）は Dispose で放す
-            var nodes = new List<SceneNode>();
-            try
+            lock (s_renderLock)
             {
-                nodes.AddRange(ModelRender.CreateLights().Select(light => light.SceneNode));
-                nodes.AddRange(_render.Generate3DModel().Select(element => element.SceneNode));
-                foreach (SceneNode node in nodes)
-                {
-                    _viewport.Items.AddChildNode(node);
-                }
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _render.SetModel(model);
 
-                // 最初のモデルの最初の描画では、ライトが反映されず暗い絵になる（空の描画を先にしても同じ）。一度描画してから読み出す
-                if (_isFirstRender)
+                // ライトとモデルの要素は描画のたびに作るので、描画が終わったら（失敗しても）外して破棄する。
+                // Items.Clear は外す（Detach）だけで破棄しないため、GPU の資源（頂点・テクスチャ）は Dispose で放す
+                var nodes = new List<SceneNode>();
+                try
                 {
-                    _viewport.Render();
-                    _isFirstRender = false;
-                }
+                    nodes.AddRange(ModelRender.CreateLights().Select(light => light.SceneNode));
+                    nodes.AddRange(_render.Generate3DModel().Select(element => element.SceneNode));
+                    foreach (SceneNode node in nodes)
+                    {
+                        _viewport.Items.AddChildNode(node);
+                    }
 
-                using Mat<Vec4b> onBlack = RenderOn(new SharpDX.Color4(0, 0, 0, 1));
-                using Mat<Vec4b> onWhite = RenderOn(new SharpDX.Color4(1, 1, 1, 1));
-                return CombineAlpha(onBlack, onWhite);
-            }
-            finally
-            {
-                _viewport.Items.Clear(true);
-                foreach (SceneNode node in nodes)
+                    // 最初のモデルの最初の描画では、ライトが反映されず暗い絵になる（空の描画を先にしても同じ）。一度描画してから読み出す
+                    if (_isFirstRender)
+                    {
+                        _viewport.Render();
+                        _isFirstRender = false;
+                    }
+
+                    using Mat<Vec4b> onBlack = RenderOn(new SharpDX.Color4(0, 0, 0, 1));
+                    using Mat<Vec4b> onWhite = RenderOn(new SharpDX.Color4(1, 1, 1, 1));
+                    return CombineAlpha(onBlack, onWhite);
+                }
+                finally
                 {
-                    node.Dispose();
+                    _viewport.Items.Clear(true);
+                    foreach (SceneNode node in nodes)
+                    {
+                        node.Dispose();
+                    }
                 }
             }
         }
@@ -204,6 +219,30 @@ namespace MCModelRenderer.Utils
         /// 背景が黒のときの色（元の色 × アルファ）を、元の色に戻す。
         /// </summary>
         private static byte Unpremultiply(byte value, int alpha) => (byte)Math.Min(255, (value * 255 + alpha / 2) / alpha);
+
+        /// <summary>
+        /// render host が準備（StartD3D）のときに作る処理用のスレッドを、バックグラウンドのスレッドにする。
+        /// </summary>
+        /// <remarks>
+        /// HelixToolkit 2.27.0 の <see cref="DefaultRenderHost"/> は、並列処理を使わない設定でも処理用のスレッド（AsyncActionThread）を作り、
+        /// それがフォアグラウンドのスレッドなので、破棄するまでプロセスが終われない（アプリを閉じても終わらない）。
+        /// 使い回すインスタンスを破棄し忘れてもアプリを終えられるよう、バックグラウンドにする。
+        /// 非公開のフィールド（parallelThread・jobThread）を使うため、HelixToolkit の版が変わって見つからないときは何もしない。
+        /// </remarks>
+        /// <param name="renderHost">準備した render host</param>
+        /// <returns>バックグラウンドにできたら true</returns>
+        internal static bool MakeHostThreadBackground(DefaultRenderHost renderHost)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object? parallelThread = typeof(DefaultRenderHost).GetField("parallelThread", flags)?.GetValue(renderHost);
+            if (parallelThread?.GetType().GetField("jobThread", flags)?.GetValue(parallelThread) is not Thread thread)
+            {
+                return false;
+            }
+
+            thread.IsBackground = true;
+            return true;
+        }
 
         /// <summary>
         /// 背景の色を変えて描画し、画像（BGRA）を返す。
@@ -264,19 +303,22 @@ namespace MCModelRenderer.Utils
         /// </summary>
         public void Dispose()
         {
-            if (_disposed)
+            lock (s_renderLock)
             {
-                return;
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                _viewport.Items.Clear(true);
+                _viewport.EndD3D();
+                _viewport.Dispose();
+
+                // ViewportCore は描画の部品（スレッドなどを持つ）を破棄しないので、ここで破棄する
+                _renderHost.Dispose();
+                _render.EffectsManager.Dispose();
             }
-
-            _disposed = true;
-            _viewport.Items.Clear(true);
-            _viewport.EndD3D();
-            _viewport.Dispose();
-
-            // ViewportCore は描画の部品（スレッドなどを持つ）を破棄しないので、ここで破棄する
-            _renderHost.Dispose();
-            _render.EffectsManager.Dispose();
         }
     }
 }

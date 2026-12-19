@@ -32,6 +32,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- テストから internal のメソッドを呼べるようにする -->
+    <InternalsVisibleTo Include="MCLibsTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MCToolsCommonLib\MCToolsCommonLib.csproj" />
   </ItemGroup>
 

@@ -74,6 +74,16 @@ namespace MCModelRenderer.Utils
         public bool ModelEnabled { get; private set; }
 
         /// <summary>
+        /// 名前空間から、その名前空間のモデル・テクスチャを持つ jar の読み込み部品を返す関数（無い名前空間は null を返す）。
+        /// </summary>
+        /// <remarks>
+        /// 設定すると、ほかの名前空間の親モデル・テクスチャ（MOD のモデルの親の minecraft:block/slab など）を、この関数が返す jar から読む。
+        /// Minecraft と同じく、名前空間の無い場所（block/cube など）は minecraft の名前空間として扱う。
+        /// 設定しない（null）ときは、今までどおり、すべて自分の jar の自分の名前空間から読む。
+        /// </remarks>
+        public Func<string, JarLoader?>? NameSpaceResolver { get; set; }
+
+        /// <summary>
         /// 指定されたJarファイルパスを使用してBlockModelLoarderを初期化します。
         /// </summary>
         /// <param name="jarPath">Jarファイルのパス。</param>
@@ -152,15 +162,29 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
-        /// 指定されたアイテムIDに対応するブロックモデルをロードします。
+        /// 指定されたアイテム名に対応するブロックモデルをロードします。
         /// </summary>
+        /// <remarks>
+        /// 同じ名前のアイテムが複数あるとき（英語のレコードはすべて「Music Disc」など）は、ID の順で最初のアイテムを読む。
+        /// ID が分かっているときは <see cref="LoadModelByID"/> を使う。
+        /// </remarks>
         /// <param name="itemName">ロードするアイテムの名</param>
         public void LoadModel(string itemName)
         {
-            Model?.Dispose();
-
             // アイテム名からアイテムIDを取得（未登録の場合は空文字）
-            string itemID = GetItemID(itemName);
+            LoadModelByID(GetItemID(itemName));
+        }
+
+        /// <summary>
+        /// 指定されたアイテムIDに対応するブロックモデルをロードします。
+        /// </summary>
+        /// <remarks>
+        /// 未登録の ID のときは、空のモデル（<see cref="BlockModel.ModelFilePath"/> が空）にし、選んでいるアイテムは変えない。
+        /// </remarks>
+        /// <param name="itemID">ロードするアイテムのID（例: minecraft:stone）</param>
+        public void LoadModelByID(string itemID)
+        {
+            Model?.Dispose();
 
             // 未登録のアイテムの場合は空のモデルにする
             if (!_itemTypeList.ContainsKey(itemID))
@@ -185,11 +209,11 @@ namespace MCModelRenderer.Utils
 
             // モデルファイルをロード
             Model = new BlockModel(_itemTypeList[itemID].Type, itemID);
-            LoadModelRecursive(modelPath);
+            LoadModelRecursive(this, modelPath, false);
             if (Model.ModelFilePath.Count > 0)
             {
                 ItemID = itemID;
-                ItemName = itemName;
+                ItemName = _itemTypeList[itemID].Name;
                 ModelEnabled = true;
             }
 
@@ -201,48 +225,52 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// 指定されたパスからモデルデータを再帰的にロードします。
         /// </summary>
+        /// <remarks>
+        /// Minecraft と同じく、親のモデルを先に読み、自分の値で上書きする（テクスチャ・表示設定は、キーごとに子の値を使う）。
+        /// elements は足さずに置き換える。子（読み込みを始めたモデルの側）に elements があれば、親の elements は使わない。
+        /// </remarks>
+        /// <param name="source">モデルファイルがある jar の読み込み部品</param>
         /// <param name="modelPath">モデルファイルのパス</param>
+        /// <param name="childHasElements">子のモデルのどれかに elements があるとき true</param>
         /// <returns>ロード結果</returns>
-        private bool LoadModelRecursive(string modelPath)
+        private bool LoadModelRecursive(JarLoader source, string modelPath, bool childHasElements)
         {
             // モデルファイルをロード
-            var model = JsonLoad<Dictionary<string, object>>(modelPath);
+            var model = source.JsonLoad<Dictionary<string, object>>(modelPath);
             if (model.Count == 0)
             {
                 return false;
             }
 
             Model.ModelFilePath.Add(modelPath);
-            foreach (string key in model.Keys)
+            bool hasElements = model.ContainsKey("elements");
+
+            // 親モデル読み込み（JSON の中のキーの順に関係なく、親の値を先に入れる）
+            if (model.TryGetValue("parent", out object? parentValue))
             {
-                switch (key)
+                string? parent = parentValue.ToString();
+                if ((parent != null) && (ResolveLocation(parent, "models", ".json") is (JarLoader parentSource, string parentPath)))
                 {
-                    // モデル追加
-                    case "elements":
-                        Model.AddElements(CommonLib.DeserializeJson<List<object>>(model["elements"].ToString()));
-                        break;
-
-                    // テクスチャ追加
-                    case "textures":
-                        Model.AddTextures(CommonLib.DeserializeJson<Dictionary<string, string>>(model["textures"].ToString()));
-                        break;
-
-                    // モデル表示設定追加
-                    case "display":
-                        Model.AddDisplays(CommonLib.DeserializeJson<Dictionary<string, object>>(model["display"].ToString()));
-                        break;
-
-                    // 親モデル読み込み
-                    case "parent":
-                        string? parent = model["parent"].ToString();
-                        if (parent != null)
-                        {
-                            modelPath = $"assets/{NameSpace}/models/{parent.Replace($"{NameSpace}:", "")}.json";
-                            LoadModelRecursive(modelPath);
-                        }
-
-                        break;
+                    LoadModelRecursive(parentSource, parentPath, childHasElements || hasElements);
                 }
+            }
+
+            // モデル追加（子に elements があれば、子の elements を使う）
+            if (hasElements && !childHasElements)
+            {
+                Model.AddElements(CommonLib.DeserializeJson<List<object>>(model["elements"].ToString()));
+            }
+
+            // テクスチャ追加
+            if (model.TryGetValue("textures", out object? textures))
+            {
+                Model.AddTextures(CommonLib.DeserializeJson<Dictionary<string, string>>(textures.ToString()));
+            }
+
+            // モデル表示設定追加
+            if (model.TryGetValue("display", out object? display))
+            {
+                Model.AddDisplays(CommonLib.DeserializeJson<Dictionary<string, object>>(display.ToString()));
             }
 
             // モデルの要素が空の場合、アイテムモデルとして扱う
@@ -273,19 +301,28 @@ namespace MCModelRenderer.Utils
                     continue;
                 }
 
-                // テクスチャのパスを生成
-                string textureName = texture.Value.Replace($"{NameSpace}:", "");
-                string texturePath = $"assets/{NameSpace}/textures/{textureName}.png";
+                // テクスチャのパスを生成（ほかの名前空間のテクスチャで、その jar が無ければ読まない）
+                if (ResolveLocation(texture.Value, "textures", ".png") is not (JarLoader source, string texturePath))
+                {
+                    continue;
+                }
 
-                // 乗算する色を取得
-                string color = GetTextureColor(textureName);
+                // 乗算する色を取得（色の表は、テクスチャの名前空間で引く）
+                string textureNameSpace = texturePath.Split('/')[1];
+                string textureName = texturePath[$"assets/{textureNameSpace}/textures/".Length..^".png".Length];
+                string color = GetTextureColor(textureNameSpace, textureName);
 
                 // レイヤー指定がある場合はレイヤー順にオーバーレイする
                 string key = rx.IsMatch(texture.Key) ? "layer" : texture.Key;
                 if (Model.TextureImages.ContainsKey(key))
                 {
-                    Mat<Vec4b> overlay = Model.TextureImages[key].Clone();
-                    Mat<Vec4b> orgTexture = LoadImage(texturePath);
+                    Mat<Vec4b> orgTexture = source.LoadImage(texturePath);
+                    if (orgTexture.Empty())
+                    {
+                        // 読めない層は無いものとして扱う
+                        orgTexture.Dispose();
+                        continue;
+                    }
 
                     // カラーを乗算する
                     if (color != "")
@@ -293,12 +330,32 @@ namespace MCModelRenderer.Utils
                         ImageProcessing.ImageMultiply(color, ref orgTexture);
                     }
 
+                    Mat<Vec4b> previous = Model.TextureImages[key];
+                    if (previous.Empty())
+                    {
+                        // 下の層が読めなかったときは、この層を下の層にする
+                        Model.TextureImages[key] = orgTexture;
+                        previous.Dispose();
+                        continue;
+                    }
+
+                    // 層の大きさが違う（高解像度のテクスチャなど）ときは、下の層の大きさに合わせて重ねる
+                    if (orgTexture.Size() != previous.Size())
+                    {
+                        using Mat resized = orgTexture.Resize(previous.Size(), interpolation: InterpolationFlags.Nearest);
+                        orgTexture.Dispose();
+                        orgTexture = new Mat<Vec4b>(resized.Clone());
+                    }
+
+                    Mat<Vec4b> overlay = previous.Clone();
                     ImageProcessing.ImageOverlay(orgTexture, ref overlay);
                     Model.TextureImages[key] = overlay;
+                    previous.Dispose();
+                    orgTexture.Dispose();
                 }
                 else
                 {
-                    Mat<Vec4b> orgTexture = LoadImage(texturePath);
+                    Mat<Vec4b> orgTexture = source.LoadImage(texturePath);
 
                     // カラーを乗算する
                     if (color != "")
@@ -402,11 +459,12 @@ namespace MCModelRenderer.Utils
                 otherLang = new Dictionary<string, string>(lang);
             }
 
-            // 言語ファイルからアイテムIDを抽出
-            var filteredItems = lang.Keys.Where(x => x.Contains($"block.{NameSpace}") || x.Contains($"item.{NameSpace}")).ToList();
+            // 言語ファイルからアイテムIDを抽出（block.<名前空間>. / item.<名前空間>. で始まるキー。
+            // lore.block.<名前空間>.<名前> のように途中に含むキーを拾うと、ID が作れず例外になる）
+            Regex rx = new Regex($@"^(block|item)\.{Regex.Escape(NameSpace)}\.", RegexOptions.Compiled);
+            var filteredItems = lang.Keys.Where(x => rx.IsMatch(x)).ToList();
 
             // 1.21.4以降はitems配下のアイテムモデルでフィルタリングする
-            Regex rx = new Regex($@"(block|item)\.{NameSpace}\.", RegexOptions.Compiled);
             if (CommonLib.CompareVersion(Version, "1.21.3") == 1)
             {
                 var itemList = GetFileList($"assets/{NameSpace}/items");
@@ -455,20 +513,50 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
+        /// リソースの場所（例: minecraft:block/stone）から、ファイルがある jar の読み込み部品と、jar の中のパスを求める。
+        /// </summary>
+        /// <remarks>
+        /// <see cref="NameSpaceResolver"/> が無いときは、今までどおり自分の名前空間の接頭辞だけを外し、自分の jar の自分の名前空間から読む。
+        /// </remarks>
+        /// <param name="location">リソースの場所</param>
+        /// <param name="folder">assets/&lt;名前空間&gt;/ の下のフォルダ（models、textures）</param>
+        /// <param name="extension">拡張子（.json、.png）</param>
+        /// <returns>読み込み部品とパス。ほかの名前空間で、その jar が無いときは null</returns>
+        private (JarLoader Source, string Path)? ResolveLocation(string location, string folder, string extension)
+        {
+            if (NameSpaceResolver == null)
+            {
+                return (this, $"assets/{NameSpace}/{folder}/{location.Replace($"{NameSpace}:", "")}{extension}");
+            }
+
+            int colon = location.IndexOf(':');
+            string nameSpace = colon < 0 ? "minecraft" : location.Substring(0, colon);
+            string path = colon < 0 ? location : location.Substring(colon + 1);
+            JarLoader? source = (nameSpace == NameSpace) ? this : NameSpaceResolver(nameSpace);
+            if (source == null)
+            {
+                return null;
+            }
+
+            return (source, $"assets/{nameSpace}/{folder}/{path}{extension}");
+        }
+
+        /// <summary>
         /// 指定されたテクスチャ名に対応する色を取得する。
         /// </summary>
-        /// <param name="textureName"></param>
-        /// <returns></returns>
-        private string GetTextureColor(string textureName)
+        /// <param name="nameSpace">テクスチャの名前空間</param>
+        /// <param name="textureName">テクスチャ名（名前空間を除いたもの。例: block/grass_block_top）</param>
+        /// <returns>乗算する色（RRGGBB）。無いときは空文字</returns>
+        private string GetTextureColor(string nameSpace, string textureName)
         {
             // 名前空間が存在しない場合は空文字列を返す
-            if (!_colorSetList.ContainsKey(NameSpace))
+            if (!_colorSetList.ContainsKey(nameSpace))
             {
                 return "";
             }
 
             // カラーパレットセットからテクスチャの色を取得
-            var colorSet = _colorSetList[NameSpace].FirstOrDefault(x => x.Key == textureName);
+            var colorSet = _colorSetList[nameSpace].FirstOrDefault(x => x.Key == textureName);
             if (colorSet.Equals(default(KeyValuePair<string, object>)))
             {
                 return "";
