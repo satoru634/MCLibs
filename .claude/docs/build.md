@@ -13,6 +13,8 @@ dotnet test MCLibs.sln
 - `PlatformTarget`: `x64`
 - `UseWPF`: `true`、`Nullable`: `enable`、`ImplicitUsings`: `enable`
 
+MCModelRenderer は、テストから internal のメソッドを呼べるよう `InternalsVisibleTo`（`MCLibsTests`）を設定しています。
+
 ## 依存パッケージ
 
 | プロジェクト | パッケージ |
@@ -36,6 +38,7 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 - 既知の不具合は、正しい挙動を期待するテストを `[Fact(Skip = "既知の不具合: <内容>")]` として残します。不具合を修正したら `Skip` を外してください。
 - `ModelRender` の block モデルの描画・出力は `Viewport3DX`（ウィンドウ・STA スレッド・GPU）が必要なためテスト対象外です。item モデルの出力はビューポートを使わないため、`Output(null!, ...)` でテストしています。
 - `OffscreenModelRender` の描画のテストは、`StaThread.Run` で STA スレッドを作って動かします。ウィンドウは要りませんが、Direct3D 11 が使える環境（GPU）が必要です。色は2色の立方体のモデルを描画し、決まった位置の画素で確かめます。
+- `ItemIconProvider` のテストは、`TestMinecraft`・`TestZip` でダミーのバニラの jar と MOD の jar（`mods/testmod.jar`）を作って動かします。ブロックのアイコンは共有のスレッドで描画するので、STA スレッドは要りませんが GPU は必要です。描画の部品を作り直していないことは、スレッド数ではなく作った回数（`GetRendererCreationCount`）で確かめます（ほかのテストクラスが並行して `OffscreenModelRender` を作り直すため、スレッド数は当てにならない）。
 - WPF プロジェクトでは暗黙の using に `System.IO` が含まれないため、必要に応じて明示的に `using` してください。
 
 ### テスト用ヘルパー（`MCLibsTests/Helpers/`）

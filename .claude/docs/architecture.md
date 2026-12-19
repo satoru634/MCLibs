@@ -41,6 +41,7 @@ MCLibs.sln
 | | `ItemModelInfo` | `JarLoader` を継承。1.21.4 以降の `assets/<ns>/items/*.json` からモデルパスを解決 |
 | | `ModelRender` | HelixToolkit SharpDX でシーンを構築し `Viewport3DX` に描画、PNG 出力 |
 | | `OffscreenModelRender` | ウィンドウを使わずにモデルを描画し、背景が透明な画像（`Mat<Vec4b>`）にする（アイテムのアイコン用） |
+| | `ItemIconProvider` | アイテム ID からアイコンを作って PNG に保存し、使い回す。アイテム・エンチャントの表示名も引く |
 | | `ColorConverter`、`CommonCalc`、`ItemInfo` | 色変換、座標変換・回転行列、アイテム種別と表示名 |
 | `Resources/` | `colorset.json` | テクスチャに乗算する固定色（草・葉・スポーンエッグなど） |
 
@@ -156,17 +157,18 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 ## モデル読み込みの流れ（`BlockModelLoarder`）
 
 1. **アイテム一覧の作成**（コンストラクタ → `GetItemIDs`）
-   - `assets/<ns>/lang/en_us.json` の `block.<ns>.*` / `item.<ns>.*` キーからアイテムID を抽出する。
+   - `assets/<ns>/lang/en_us.json` の `block.<ns>.` / `item.<ns>.` で始まるキーからアイテムID を抽出する（`lore.block.<ns>.*` のように途中に含むキーは使わない）。
    - 表示名は指定言語の lang ファイルから取得する。バニラ（`minecraft`）の場合、jar ではなく `.minecraft/assets/objects/` 内のファイルをアセットインデックスのハッシュから探して読む（`JarLoader.GenerateResourcePath`）。
    - 1.21.4 以降は `assets/<ns>/items/` に存在するものだけに絞り込む。
-2. **モデルの読み込み**（`LoadModel(itemName)`）
+2. **モデルの読み込み**（`LoadModelByID(itemID)`。`LoadModel(itemName)` は名前から ID を引いて呼ぶ。同じ名前のアイテム（英語のレコードはすべて「Music Disc」）は、名前では ID の順で最初のものになる）
    - 1.21.3 以前: `assets/<ns>/models/item/<名前>.json` を読む。
    - 1.21.4 以降: `ItemModelInfo.GetModelPath` で items 定義の `type` を辿ってモデルパスを決める（`select` は `fallback`、`condition` は `on_false`、`range_dispatch` は閾値 0 のエントリを採用）。
-   - `LoadModelRecursive` が `parent` を再帰的に辿り、`elements` / `textures` / `display` を `BlockModel` に追加する。`elements` が空なら `ModelType` は `item`、あれば `block`。
+   - `LoadModelRecursive` が `parent` を再帰的に辿る。Minecraft と同じく、JSON の中のキーの順に関係なく親を先に読み、`textures` / `display` は子の値で上書きする。`elements` は足さずに置き換え、子に `elements` があれば親の `elements` は使わない（彩釉テラコッタは、親の `block/cube` と自分の両方に `elements` がある）。`elements` が空なら `ModelType` は `item`、あれば `block`。
+   - `NameSpaceResolver`（名前空間 → その名前空間の jar の `JarLoader`）を設定すると、ほかの名前空間の親モデル・テクスチャをその jar から読み、名前空間の無い場所は `minecraft` とみなす（MOD のモデルの親の `minecraft:block/slab` など）。設定しなければ、今までどおり自分の jar の自分の名前空間だけを読む（MCItemViewer はこちら）。
 3. **テクスチャの読み込み**（`LoadTextures`）
    - `#` で始まる参照はスキップし、`assets/<ns>/textures/*.png` を読む。
-   - `colorset.json` に色があれば乗算する。
-   - `layer0`、`layer1`… は `layer` キーに順に重ね合わせる。
+   - `colorset.json` に色があれば乗算する（色の表は、テクスチャの名前空間で引く）。
+   - `layer0`、`layer1`… は `layer` キーに順に重ね合わせる。読めない層は飛ばし（下の層が読めなければ、上の層を下の層にする）、大きさの違う層は下の層の大きさに合わせてから重ねる。
 
 ## 描画と出力の流れ（`ModelRender`）
 
@@ -183,8 +185,21 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 - ウィンドウを持たない HelixToolkit の描画部品（`HelixToolkit.SharpDX.Core` の `ViewportCore` と `DefaultRenderHost`）で、画面の外のテクスチャに描画する。`StartD3D(大きさ, 大きさ)` で準備し、`Render` の後に描画先のテクスチャ（`RenderBuffer.BackBuffer`）を `ScreenCapture.CaptureTexture` で CPU で読めるテクスチャに写して読み出す（`IViewportExtensions.RenderToBitmapStream` は BMP にする分だけ遅い）。
 - 3D の要素とライトは `ModelRender` と同じもの（`Generate3DModel`・`CreateLights`。どちらも internal）を使い、要素の `SceneNode` を `ViewportCore.Items` に足す。カメラは平行投影（`ModelRender(false)` と同じ位置・幅）。
 - 描画結果のアルファは常に 255 になるため、背景を黒と白にして2回描画し、`CombineAlpha` で差からアルファと元の色を求める（背景が黒のとき B、白のとき W なら、アルファ = 1 − (W − B)、元の色 = B ÷ アルファ）。
-- 描画の部品は WPF の要素なので、インスタンスを作った STA スレッドから使う。Direct3D 11 が必要。ライトと要素は描画のたびに作り、描画が終わったら外して（`Items.Clear(true)`。外すだけで破棄はしない）、それぞれの `SceneNode` を `Dispose` する。
+- 描画の部品は WPF の要素なので、インスタンスを作った STA スレッドから使う。Direct3D 11 が必要。HelixToolkit の部品を複数のスレッドで同時に使うと内部で共有している状態が壊れる（何も描かれない・失敗する）ため、作成・描画・破棄はプロセス全体の lock で1つずつ行う。
+- `DefaultRenderHost` が準備のときに作る処理用のスレッド（`AsyncActionThread`）はフォアグラウンドのスレッドで、破棄し忘れるとプロセスが終われない。非公開のフィールド（`parallelThread`・`jobThread`）をリフレクションで引き、バックグラウンドにする（`MakeHostThreadBackground`。見つからなければ何もしない。テスト `Constructor_MakesRenderHostThreadBackground` で、HelixToolkit の版を上げたときに分かる）。
+- ライトと要素は描画のたびに作り、描画が終わったら外して（`Items.Clear(true)`。外すだけで破棄はしない）、それぞれの `SceneNode` を `Dispose` する。
 - 最初のモデルの最初の描画ではライトが反映されず暗い絵になるため、最初のモデルだけ描画を1回多くする（空の描画を先にしても直らない）。
 - `Dispose` では、`ViewportCore` と `DefaultRenderHost`（`ViewportCore` は破棄しない）と描画の効果の部品を破棄する。コンストラクターで準備（`StartD3D` など）が例外になったときも、作った部品を破棄してから投げ直す。
 - 1.20.1 のバニラの jar のブロック 737 個を 64×64 で描画して、メモリは増え続けないことを確かめた。1つのインスタンスで 300 回描画して、1回あたり約 5 ms（黒と白の2回分）、スレッドも増えない（モデルの読み込み `LoadModel` は1個あたり約 170 ms かかる）。
-- インスタンスは作り直さず、1つを使い回す。HelixToolkit 2.27.0 では、2回以上描画した描画の部品をすべて破棄しても Direct3D のデバイスの参照が1つ残り、GPU のドライバーのスレッド（NVIDIA の `nvwgf2umx.dll` で約 53 本）がインスタンスごとに残る（quirks.md）。
+- インスタンスは作り直さず、1つを使い回す。HelixToolkit 2.27.0 では、2回以上描画した描画の部品をすべて破棄しても Direct3D のデバイスの参照が1つ残り、GPU のドライバーのスレッド（NVIDIA の `nvwgf2umx.dll` で約 53 本）がインスタンスごとに残る（quirks.md）。`ItemIconProvider` は、アイコンの大きさごとに1つだけ作って、プロセスが終わるまで使い回す。
+
+## アイテムのアイコン（`ItemIconProvider`）
+
+- `ItemIconProvider(バニラの jar, MOD のフォルダ, バージョン, キャッシュのフォルダ, アイコンの大きさ)` を作り、`GetIconPathAsync(アイテム ID)` で PNG のパスを受け取る（作れないときは null）。名前空間 `minecraft` はバニラの jar、それ以外は `ModCollector` で MOD のフォルダから探した jar の `BlockModelLoarder`（言語は en_us、名前空間ごとに1つ）で読む。`NameSpaceResolver` を設定し、MOD のモデルの親やテクスチャがバニラや別の MOD にあっても読む。
+- アイテムのモデル（`elements` が無い）は `layer` の画像（縦長のアニメーションするテクスチャは上の正方形）を、ブロックのモデルは `OffscreenModelRender` で描画した画像を、最近傍補間でアイコンの大きさにする。`layer` が無い（`builtin/entity` の盾・チェスト・ベッドなど）・不透明な画素が無いときは作れない（null）。
+- 作ったアイコンは `<キャッシュのフォルダ>/<名前空間>_<名前>.png`（名前の `/` は `_`）に、一時ファイルに書いてから置き換えて保存する（パスに日本語があっても書けるよう、`Cv2.ImEncode` してから書く）。次からはファイルを使う。同じアイテムの処理は覚えておき、同じ `Task` を返す（作れなかったアイテムも、`ClearCacheAsync` まで作り直さない）。
+- `ClearCacheAsync` は、先に頼まれた処理が終わってから、キャッシュのフォルダの PNG ファイル（直下だけ）を消す。
+- 読み込みと描画は、すべてのインスタンスで共有する1本の STA スレッド（バックグラウンド）で、頼まれた順に行う（`BlockingCollection` の待ち行列）。描画の部品はアイコンの大きさごとに1つだけ作る（作れなければ、その大きさのブロックのアイコンは作らない）。1つのアイテムで例外になったときは、そのアイテムだけ null にする。
+- `GetItemName`・`GetEnchantmentName` は、名前空間の jar の `JarLoader.GetTranslation` で `item.<ns>.<名前>`（無ければ `block.<ns>.<名前>`）・`enchantment.<ns>.<名前>` を引く（呼んだスレッドで動く）。
+- `Dispose` の後に作り終えていない処理は、作らずに null にする。モデルの読み込み部品は、アイコンを作るスレッドで破棄する。
+- 1.20.1 のバニラの jar では、言語ファイルにある ID 1401 個のうち 1175 個のアイコンを作れた（1個あたり約 100 ms。ほとんどがモデルの読み込み）。作れない 226 個は、ほとんどがアイテムではないブロック（壁の看板・植木鉢の花・作物など）と、`builtin/entity` のアイテム。作者の環境の MOD（名前空間ごとに先頭 15 個、942 個）では 722 個を作れた。
