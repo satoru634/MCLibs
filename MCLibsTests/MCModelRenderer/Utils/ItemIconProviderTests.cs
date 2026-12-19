@@ -448,6 +448,37 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public async Task ClearCacheAsync_AnotherInstanceRequestsWithoutWaiting_ReturnsExistingFile()
+        {
+            // 消し終わるのを待たずにほかのインスタンスが頼んでも、消した後に作ったファイルのパスを返す
+            using var provider = CreateProvider();
+            using var other = CreateProvider();
+            string? path = await other.GetIconPathAsync("minecraft:apple");
+
+            Task clear = provider.ClearCacheAsync();
+            string? again = await other.GetIconPathAsync("minecraft:apple");
+            await clear;
+
+            Assert.Equal(path, again);
+            Assert.True(File.Exists(again));
+        }
+
+        [Fact]
+        public async Task ClearCacheAsync_DisposedBeforeDeleting_StillDeletes()
+        {
+            // ほかのインスタンスは消したものとして作り直すので、破棄しても消す
+            using var other = CreateProvider();
+            string? path = await other.GetIconPathAsync("minecraft:apple");
+            var provider = CreateProvider();
+
+            Task clear = provider.ClearCacheAsync();
+            provider.Dispose();
+            await clear;
+
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
         public async Task ClearCacheAsync_AfterDispose_Throws()
         {
             var provider = CreateProvider();
