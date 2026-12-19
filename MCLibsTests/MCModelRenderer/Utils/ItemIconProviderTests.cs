@@ -386,6 +386,58 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public async Task ClearCacheAsync_ByAnotherInstance_CreatesDeletedIconAgain()
+        {
+            // 同じフォルダを使うほかのインスタンスが消したら、消えたファイルのパスを返さず作り直す
+            using var provider = CreateProvider();
+            using var other = CreateProvider();
+            string? path = await provider.GetIconPathAsync("minecraft:apple");
+
+            await other.ClearCacheAsync();
+
+            Assert.False(File.Exists(path));
+            Assert.Equal(path, await provider.GetIconPathAsync("minecraft:apple"));
+            Assert.True(File.Exists(path));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ClearCacheAsync_JarUpdated_ReadsNewItemsAndNames(bool clearByAnotherInstance)
+        {
+            using var provider = CreateProvider();
+            using var other = CreateProvider();
+            Assert.Equal("Gem", provider.GetItemName("testmod:gem", "en_us"));
+            Assert.Null(await provider.GetIconPathAsync("testmod:ruby"));
+            Assert.Null(await provider.GetIconPathAsync("newmod:pearl"));
+
+            await (clearByAnotherInstance ? other : provider).ClearCacheAsync();
+
+            // jar を更新し（アイテムと表示名を変える）、MOD を追加する（読み込み部品が jar を開いたままにしていれば、ここで消せない）
+            File.Delete(Path.Combine(_modsPath, "testmod.jar"));
+            TestZip.Create(Path.Combine(_modsPath, "testmod.jar"), zip =>
+            {
+                zip.AddText("META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"testmod\"\n");
+                zip.AddText("assets/testmod/lang/en_us.json", """{ "item.testmod.gem": "Shiny Gem", "item.testmod.ruby": "Ruby" }""");
+                zip.AddText("assets/testmod/models/item/ruby.json",
+                    """{ "parent": "item/generated", "textures": { "layer0": "testmod:item/ruby" } }""");
+                zip.AddPng("assets/testmod/textures/item/ruby.png", Red);
+            });
+            TestZip.Create(Path.Combine(_modsPath, "newmod.jar"), zip =>
+            {
+                zip.AddText("META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"newmod\"\n");
+                zip.AddText("assets/newmod/lang/en_us.json", """{ "item.newmod.pearl": "Pearl" }""");
+                zip.AddText("assets/newmod/models/item/pearl.json",
+                    """{ "parent": "item/generated", "textures": { "layer0": "newmod:item/pearl" } }""");
+                zip.AddPng("assets/newmod/textures/item/pearl.png", Blue);
+            });
+
+            Assert.Equal("Shiny Gem", provider.GetItemName("testmod:gem", "en_us"));
+            Assert.NotNull(await provider.GetIconPathAsync("testmod:ruby"));
+            Assert.NotNull(await provider.GetIconPathAsync("newmod:pearl"));
+        }
+
+        [Fact]
         public async Task ClearCacheAsync_CacheDirectoryNotExists_DoesNotThrow()
         {
             using var provider = CreateProvider();

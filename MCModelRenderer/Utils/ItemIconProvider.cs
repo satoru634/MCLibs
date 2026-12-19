@@ -66,6 +66,11 @@ namespace MCModelRenderer.Utils
         private static readonly ConcurrentDictionary<int, int> s_rendererCreations = new ConcurrentDictionary<int, int>();
 
         /// <summary>
+        /// キャッシュを消した回数（すべてのインスタンスで共有）。ほかのインスタンスが消したことに気づくため
+        /// </summary>
+        private static int s_cacheGeneration;
+
+        /// <summary>
         /// Minecraft 本体の jar のパス
         /// </summary>
         private readonly string _vanillaJarPath;
@@ -121,6 +126,11 @@ namespace MCModelRenderer.Utils
         private volatile bool _disposed;
 
         /// <summary>
+        /// 最後に合わせたキャッシュを消した回数（<see cref="s_cacheGeneration"/> と違えば、ほかのインスタンスがキャッシュを消した）。<see cref="_lock"/> で排他する
+        /// </summary>
+        private int _cacheGeneration;
+
+        /// <summary>
         /// コンストラクター
         /// </summary>
         /// <param name="vanillaJarPath">Minecraft 本体の jar のパス（例: &lt;.minecraft&gt;/versions/1.20.1/1.20.1.jar）。無いときは名前空間 minecraft のアイテムのアイコンを作れない</param>
@@ -133,6 +143,7 @@ namespace MCModelRenderer.Utils
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(iconSize, MinIconSize);
             ArgumentException.ThrowIfNullOrEmpty(cacheDirectory);
+            _cacheGeneration = Volatile.Read(ref s_cacheGeneration);
             _vanillaJarPath = vanillaJarPath ?? "";
             _modsPath = modsPath ?? "";
             _version = version ?? "";
@@ -155,6 +166,7 @@ namespace MCModelRenderer.Utils
         /// </summary>
         /// <remarks>
         /// 同じアイテムを続けて頼んだときは、同じ処理の結果を返す（作れなかったアイテムも、<see cref="ClearCacheAsync"/> までは作り直さない）。
+        /// ほかのインスタンスが <see cref="ClearCacheAsync"/> を呼んだときも、覚えている結果と読み込み部品を捨てて作り直す。
         /// </remarks>
         /// <param name="itemId">アイテム ID（例: minecraft:iron_sword。名前空間が無ければ minecraft）</param>
         /// <returns>PNG ファイルのパス。ID の形が正しくない・jar やモデルが見つからない・読み込みや描画に失敗したときは null</returns>
@@ -171,6 +183,7 @@ namespace MCModelRenderer.Utils
             lock (_lock)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
+                SyncCacheGeneration();
                 if (!_icons.TryGetValue(id, out Task<string?>? task))
                 {
                     task = Enqueue(() => CreateIcon(nameSpace, path));
@@ -185,7 +198,13 @@ namespace MCModelRenderer.Utils
         /// 保存したアイコン（キャッシュのフォルダとその下のフォルダの PNG ファイル。ほかの大きさのアイコンも消す）を消し、次に頼まれたときに作り直すようにする（jar を更新したときのため）。
         /// </summary>
         /// <remarks>
+        /// <para>
         /// 先に頼まれたアイコンを作り終えてから消す。消せないファイルは残す。
+        /// </para>
+        /// <para>
+        /// jar の中身（アイテムの一覧・表示名・追加した MOD）を読み直すよう、読み込み部品も作り直す。
+        /// ほかのインスタンスも、次にアイコンや表示名を頼まれたときに、覚えている結果と読み込み部品を捨てる。
+        /// </para>
         /// </remarks>
         /// <returns>消し終わったら完了するタスク</returns>
         /// <exception cref="ObjectDisposedException">破棄した後に呼んだ</exception>
@@ -194,7 +213,10 @@ namespace MCModelRenderer.Utils
             lock (_lock)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                _icons.Clear();
+                _cacheGeneration = Interlocked.Increment(ref s_cacheGeneration);
+                ResetLoaded();
+
+                // 読み込み部品を捨てる処理（ResetLoaded で待ち行列に入れた）の後に消す
                 return Enqueue<object?>(() =>
                 {
                     DeleteCacheFiles();
@@ -221,6 +243,7 @@ namespace MCModelRenderer.Utils
                 return null;
             }
 
+            SyncCacheGeneration();
             JarLoader? loader = GetNameLoader(nameSpace);
             string key = path.Replace('/', '.');
             return loader?.GetTranslation($"item.{nameSpace}.{key}", languageCode)
@@ -242,6 +265,7 @@ namespace MCModelRenderer.Utils
                 return null;
             }
 
+            SyncCacheGeneration();
             return GetNameLoader(nameSpace)?.GetTranslation($"enchantment.{nameSpace}.{path.Replace('/', '.')}", languageCode);
         }
 
@@ -264,25 +288,7 @@ namespace MCModelRenderer.Utils
                 _icons.Clear();
             }
 
-            // 読み込み部品はアイコンを作るスレッドだけが使うので、そのスレッドで破棄する（スレッドをまだ作っていなければ、読み込み部品も無い）
-            if (s_queue.IsValueCreated)
-            {
-                s_queue.Value.Add(() =>
-                {
-                    foreach (BlockModelLoarder? loader in _modelLoaders.Values)
-                    {
-                        loader?.Dispose();
-                    }
-
-                    _modelLoaders.Clear();
-                });
-            }
-
-            lock (_modLock)
-            {
-                _modCollector?.Dispose();
-                _modCollector = null;
-            }
+            ReleaseLoaders();
         }
 
         /// <summary>
@@ -376,6 +382,68 @@ namespace MCModelRenderer.Utils
         internal static int GetRendererCreationCount(int size)
         {
             return s_rendererCreations.TryGetValue(size, out int count) ? count : 0;
+        }
+
+        /// <summary>
+        /// ほかのインスタンスがキャッシュを消していたら、覚えている結果と読み込み部品を捨てる。
+        /// </summary>
+        private void SyncCacheGeneration()
+        {
+            int generation = Volatile.Read(ref s_cacheGeneration);
+            lock (_lock)
+            {
+                if (_disposed || (generation == _cacheGeneration))
+                {
+                    return;
+                }
+
+                _cacheGeneration = generation;
+                ResetLoaded();
+            }
+        }
+
+        /// <summary>
+        /// 覚えているアイコンの結果と読み込み部品を捨てる（次に頼まれたときに、jar を読み直して作り直す）。<see cref="_lock"/> を取ってから呼ぶ。
+        /// </summary>
+        private void ResetLoaded()
+        {
+            _icons.Clear();
+            ReleaseLoaders();
+        }
+
+        /// <summary>
+        /// 読み込み部品（モデル・表示名・MOD の jar の一覧）を捨てる。
+        /// </summary>
+        /// <remarks>
+        /// モデルの読み込み部品はアイコンを作るスレッドだけが使うので、そのスレッドで（先に頼まれた処理が終わってから）破棄する。
+        /// </remarks>
+        private void ReleaseLoaders()
+        {
+            // 表示名・モデルの読み込み部品が古い MOD の jar の一覧を使わないよう、MOD の jar の一覧を先に捨てる
+            lock (_modLock)
+            {
+                _modCollector?.Dispose();
+                _modCollector = null;
+            }
+
+            lock (_nameLock)
+            {
+                _nameLoaders.Clear();
+            }
+
+            // スレッドをまだ作っていなければ、モデルの読み込み部品も無い
+            if (s_queue.IsValueCreated)
+            {
+                s_queue.Value.Add(() =>
+                {
+                    foreach (BlockModelLoarder? loader in _modelLoaders.Values)
+                    {
+                        loader?.Dispose();
+                    }
+
+                    _modelLoaders.Clear();
+                });
+            }
         }
 
         /// <summary>

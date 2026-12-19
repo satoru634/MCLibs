@@ -163,7 +163,7 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 2. **モデルの読み込み**（`LoadModelByID(itemID)`。`LoadModel(itemName)` は名前から ID を引いて呼ぶ。同じ名前のアイテム（英語のレコードはすべて「Music Disc」）は、名前では ID の順で最初のものになる）
    - 1.21.3 以前: `assets/<ns>/models/item/<名前>.json` を読む。
    - 1.21.4 以降: `ItemModelInfo.GetModelPath` で items 定義の `type` を辿ってモデルパスを決める（`select` は `fallback`、`condition` は `on_false`、`range_dispatch` は閾値 0 のエントリを採用）。
-   - `LoadModelRecursive` が `parent` を再帰的に辿る。Minecraft と同じく、JSON の中のキーの順に関係なく親を先に読み、`textures` / `display` は子の値で上書きする。`elements` は足さずに置き換え、子に `elements` があれば親の `elements` は使わない（彩釉テラコッタは、親の `block/cube` と自分の両方に `elements` がある）。`elements` が空なら `ModelType` は `item`、あれば `block`。
+   - `LoadModelRecursive` が `parent` を再帰的に辿る。Minecraft と同じく、JSON の中のキーの順に関係なく親を先に読み、`textures` / `display` は子の値で上書きする。`elements` は足さずに置き換え、子に `elements` があれば親の `elements` は使わない（彩釉テラコッタは、親の `block/cube` と自分の両方に `elements` がある）。`elements` が空なら `ModelType` は `item`、あれば `block`。読み込み中のモデル（jar とパス）を覚えておき、親をたどって同じモデルに戻ったら（自分自身や互いを親にしている壊れたモデル）、再帰をやめて空のモデルにする（`StackOverflowException` はキャッチできず、プロセスが終わるため）。
    - `NameSpaceResolver`（名前空間 → その名前空間の jar の `JarLoader`）を設定すると、ほかの名前空間の親モデル・テクスチャをその jar から読み、名前空間の無い場所は `minecraft` とみなす（MOD のモデルの親の `minecraft:block/slab` など）。設定しなければ、今までどおり自分の jar の自分の名前空間だけを読む（MCItemViewer はこちら）。
 3. **テクスチャの読み込み**（`LoadTextures`）
    - `#` で始まる参照はスキップし、`assets/<ns>/textures/*.png` を読む。
@@ -199,7 +199,8 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 - アイテムのモデル（`elements` が無い）は `layer` の画像（縦長のアニメーションするテクスチャは上の正方形）を、ブロックのモデルは `OffscreenModelRender` で描画した画像を、最近傍補間でアイコンの大きさにする。`layer` が無い（`builtin/entity` の盾・チェスト・ベッドなど）・不透明な画素が無いときは作れない（null）。
 - 作ったアイコンは `<キャッシュのフォルダ>/<アイコンの大きさ>/<名前空間>+<名前>.png`（名前の `/` は `+`）に、一時ファイルに書いてから置き換えて保存する（パスに日本語があっても書けるよう、`Cv2.ImEncode` してから書く）。次からはファイルを使う。同じアイテムの処理は覚えておき、同じ `Task` を返す（作れなかったアイテムも、`ClearCacheAsync` まで作り直さない）。
   - `+` は名前空間にも名前にも使えない文字なので、ID ごとに別のファイルになる（区切りを `_` にすると `a:b_c` と `a_b:c` が同じになる）。大きさごとにフォルダを分けるので、大きさの違うインスタンスで同じキャッシュのフォルダを使ってもよい。
-- `ClearCacheAsync` は、先に頼まれた処理が終わってから、キャッシュのフォルダとその下のフォルダの PNG ファイルを消す（ほかの大きさのアイコンも消す）。
+- `ClearCacheAsync` は、先に頼まれた処理が終わってから、キャッシュのフォルダとその下のフォルダの PNG ファイルを消す（ほかの大きさのアイコンも消す）。jar の中身（アイテムの一覧・表示名・追加した MOD）を読み直すよう、覚えている結果と読み込み部品（モデル・表示名・`ModCollector`）も捨てる。
+  - キャッシュを消した回数をすべてのインスタンスで共有し、ほかのインスタンスは次にアイコンや表示名を頼まれたときに回数の違いに気づいて、同じように捨てる（同じフォルダを使うインスタンスが、消えたファイルのパスを返さないため）。読み込み部品は jar を開いたままにしないので、捨てる前でも jar を差し替えられる。
 - 読み込みと描画は、すべてのインスタンスで共有する1本の STA スレッド（バックグラウンド）で、頼まれた順に行う（`BlockingCollection` の待ち行列）。描画の部品はアイコンの大きさごとに1つだけ作る（作れなければ、その大きさのブロックのアイコンは作らない）。1つのアイテムで例外になったときは、そのアイテムだけ null にする。
 - `GetItemName`・`GetEnchantmentName` は、名前空間の jar の `JarLoader.GetTranslation` で `item.<ns>.<名前>`（無ければ `block.<ns>.<名前>`）・`enchantment.<ns>.<名前>` を引く（呼んだスレッドで動く）。
 - `Dispose` の後に作り終えていない処理は、作らずに null にする。モデルの読み込み部品は、アイコンを作るスレッドで破棄する。

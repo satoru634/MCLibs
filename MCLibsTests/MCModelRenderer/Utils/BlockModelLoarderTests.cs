@@ -716,6 +716,66 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal("Apple", loader.ItemName);
         }
 
+        /// <summary>
+        /// 親をたどると同じモデルに戻る（壊れた）モデルを持つ MOD の jar を作成する。
+        /// </summary>
+        private string CreateCyclicModJar()
+        {
+            return CreateModJar(
+                """{ "item.testmod.fine": "Fine", "item.testmod.self": "Self", "item.testmod.mutual": "Mutual", "item.testmod.cross": "Cross" }""",
+                zip =>
+                {
+                    zip.AddText("assets/testmod/models/item/fine.json", """{ "parent": "item/generated", "textures": { "layer0": "testmod:item/fine" } }""");
+                    zip.AddPng("assets/testmod/textures/item/fine.png", Red);
+
+                    // 自分自身を親にする
+                    zip.AddText("assets/testmod/models/item/self.json", """{ "parent": "testmod:item/self" }""");
+
+                    // 互いを親にする（item/mutual → block/mutual_a → block/mutual_b → block/mutual_a）
+                    zip.AddText("assets/testmod/models/item/mutual.json", """{ "parent": "testmod:block/mutual_a" }""");
+                    zip.AddText("assets/testmod/models/block/mutual_a.json", """{ "parent": "testmod:block/mutual_b" }""");
+                    zip.AddText("assets/testmod/models/block/mutual_b.json", """{ "parent": "testmod:block/mutual_a" }""");
+
+                    // ほかの名前空間を通って戻る（testmod:item/cross → othermod:block/back → testmod:item/cross）
+                    zip.AddText("assets/testmod/models/item/cross.json", """{ "parent": "othermod:block/back" }""");
+                });
+        }
+
+        [Theory]
+        [InlineData("testmod:self")]
+        [InlineData("testmod:mutual")]
+        [InlineData("testmod:cross")]
+        public void LoadModelByID_CyclicParent_ResetsModelAndKeepsSelection(string itemID)
+        {
+            using var loader = new BlockModelLoarder(CreateCyclicModJar(), "en_us", Version);
+            using var other = new BlockModelLoarder(TestZip.Create(_temp.Combine("othermod.jar"), zip =>
+            {
+                zip.AddText("META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"othermod\"\n");
+                zip.AddText("assets/othermod/lang/en_us.json", "{}");
+                zip.AddText("assets/othermod/models/block/back.json", """{ "parent": "testmod:item/cross" }""");
+            }), "en_us", Version);
+            loader.NameSpaceResolver = nameSpace => nameSpace switch { "testmod" => loader, "othermod" => other, _ => null };
+            other.NameSpaceResolver = loader.NameSpaceResolver;
+            loader.LoadModelByID("testmod:fine");
+
+            // 再帰が止まらなくなる（StackOverflowException でプロセスが終わる）ことなく、読み込めなかったものとして扱う
+            loader.LoadModelByID(itemID);
+
+            Assert.Empty(loader.Model.ModelFilePath);
+            Assert.Empty(loader.Model.Elements);
+            Assert.Equal("testmod:fine", loader.ItemID);
+        }
+
+        [Fact]
+        public void LoadModel_CyclicParent_ReturnsEmptyModel()
+        {
+            using var loader = new BlockModelLoarder(CreateCyclicModJar(), "en_us", Version);
+
+            loader.LoadModel("Mutual");
+
+            Assert.Empty(loader.Model.ModelFilePath);
+        }
+
         [Fact]
         public void LoadModel_NewVersion_ResolvesModelPathFromItemsDefinition()
         {

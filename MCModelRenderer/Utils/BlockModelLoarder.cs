@@ -179,7 +179,7 @@ namespace MCModelRenderer.Utils
         /// 指定されたアイテムIDに対応するブロックモデルをロードします。
         /// </summary>
         /// <remarks>
-        /// 未登録の ID のときは、空のモデル（<see cref="BlockModel.ModelFilePath"/> が空）にし、選んでいるアイテムは変えない。
+        /// 未登録の ID のとき・親のモデルをたどると同じモデルに戻る（壊れたモデル）ときは、空のモデル（<see cref="BlockModel.ModelFilePath"/> が空）にし、選んでいるアイテムは変えない。
         /// </remarks>
         /// <param name="itemID">ロードするアイテムのID（例: minecraft:stone）</param>
         public void LoadModelByID(string itemID)
@@ -209,7 +209,14 @@ namespace MCModelRenderer.Utils
 
             // モデルファイルをロード
             Model = new BlockModel(_itemTypeList[itemID].Type, itemID);
-            LoadModelRecursive(this, modelPath, false);
+            if (!LoadModelRecursive(this, modelPath, false, new HashSet<(JarLoader, string)>()))
+            {
+                // 親をたどると同じモデルに戻る（自分自身や互いを親にしている）ときは、読み込めなかったものとして扱う
+                Model.Dispose();
+                Model = new BlockModel();
+                return;
+            }
+
             if (Model.ModelFilePath.Count > 0)
             {
                 ItemID = itemID;
@@ -228,18 +235,25 @@ namespace MCModelRenderer.Utils
         /// <remarks>
         /// Minecraft と同じく、親のモデルを先に読み、自分の値で上書きする（テクスチャ・表示設定は、キーごとに子の値を使う）。
         /// elements は足さずに置き換える。子（読み込みを始めたモデルの側）に elements があれば、親の elements は使わない。
+        /// モデルファイルが無いときは何もしない（親が無いときは、子の値だけを使う）。
         /// </remarks>
         /// <param name="source">モデルファイルがある jar の読み込み部品</param>
         /// <param name="modelPath">モデルファイルのパス</param>
         /// <param name="childHasElements">子のモデルのどれかに elements があるとき true</param>
-        /// <returns>ロード結果</returns>
-        private bool LoadModelRecursive(JarLoader source, string modelPath, bool childHasElements)
+        /// <param name="loading">読み込み中のモデル（jar とパス）。同じモデルに戻ったことを調べるため</param>
+        /// <returns>親をたどると同じモデルに戻ったとき false（再帰が止まらなくなるので、そこで読み込みをやめる）</returns>
+        private bool LoadModelRecursive(JarLoader source, string modelPath, bool childHasElements, HashSet<(JarLoader, string)> loading)
         {
+            if (!loading.Add((source, modelPath)))
+            {
+                return false;
+            }
+
             // モデルファイルをロード
             var model = source.JsonLoad<Dictionary<string, object>>(modelPath);
             if (model.Count == 0)
             {
-                return false;
+                return true;
             }
 
             Model.ModelFilePath.Add(modelPath);
@@ -251,7 +265,10 @@ namespace MCModelRenderer.Utils
                 string? parent = parentValue.ToString();
                 if ((parent != null) && (ResolveLocation(parent, "models", ".json") is (JarLoader parentSource, string parentPath)))
                 {
-                    LoadModelRecursive(parentSource, parentPath, childHasElements || hasElements);
+                    if (!LoadModelRecursive(parentSource, parentPath, childHasElements || hasElements, loading))
+                    {
+                        return false;
+                    }
                 }
             }
 
