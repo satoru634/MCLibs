@@ -552,6 +552,38 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public void RunWork_WorkThrows_DoesNotThrow()
+        {
+            // 例外でアイコンを作るスレッドが終わらない（その後の処理がいつまでも終わらなくならない）
+            bool ran = false;
+
+            ItemIconProvider.RunWork(() => throw new InvalidOperationException());
+            ItemIconProvider.RunWork(() => ran = true);
+
+            Assert.True(ran);
+        }
+
+        [Fact]
+        public void DeleteCacheFiles_DeletesPngFilesInSubdirectories()
+        {
+            string png = Path.Combine(_temp.CreateDirectory("delete", "32"), "minecraft+apple.png");
+            string text = Path.Combine(_temp.Combine("delete"), "memo.txt");
+            File.WriteAllBytes(png, [1]);
+            File.WriteAllText(text, "PNG 以外は消さない");
+
+            ItemIconProvider.DeleteCacheFiles(_temp.Combine("delete"));
+
+            Assert.False(File.Exists(png));
+            Assert.True(File.Exists(text));
+        }
+
+        [Fact]
+        public void DeleteCacheFiles_DirectoryNotExists_DoesNotThrow()
+        {
+            ItemIconProvider.DeleteCacheFiles(_temp.Combine("none"));
+        }
+
+        [Fact]
         public void ResizeIcon_UsesNearestColor()
         {
             // 2×2 の市松模様を 4×4 にすると、2×2 ずつ同じ色になる（色を混ぜない）

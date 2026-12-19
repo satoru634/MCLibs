@@ -103,6 +103,9 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// <see cref="_icons"/> と <see cref="_disposed"/> を排他するためのオブジェクト
         /// </summary>
+        /// <remarks>
+        /// ロックを重ねて取るときは、必ず <see cref="_lock"/> → <see cref="_nameLock"/> → <see cref="_modLock"/> の順に取る（逆の順に取る経路を作らない）。
+        /// </remarks>
         private readonly object _lock = new object();
 
         /// <summary>
@@ -389,9 +392,10 @@ namespace MCModelRenderer.Utils
         /// </summary>
         private void SyncCacheGeneration()
         {
-            int generation = Volatile.Read(ref s_cacheGeneration);
             lock (_lock)
             {
+                // ロックを取ってから読む（取る前に読むと、その間にほかのインスタンスが消したことを見逃す）
+                int generation = Volatile.Read(ref s_cacheGeneration);
                 if (_disposed || (generation == _cacheGeneration))
                 {
                     return;
@@ -420,6 +424,7 @@ namespace MCModelRenderer.Utils
         private void ReleaseLoaders()
         {
             // 表示名・モデルの読み込み部品が古い MOD の jar の一覧を使わないよう、MOD の jar の一覧を先に捨てる
+            // （_modLock を放してから _nameLock を取るので、_nameLock → _modLock の順に取る GetNameLoader と待ち合うことはない）
             lock (_modLock)
             {
                 _modCollector?.Dispose();
@@ -457,7 +462,7 @@ namespace MCModelRenderer.Utils
             {
                 foreach (Action work in queue.GetConsumingEnumerable())
                 {
-                    work();
+                    RunWork(work);
                 }
             })
             {
@@ -468,6 +473,26 @@ namespace MCModelRenderer.Utils
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
             return queue;
+        }
+
+        /// <summary>
+        /// 待ち行列の処理を1つ実行する。例外になっても、スレッドを終わらせない。
+        /// </summary>
+        /// <remarks>
+        /// 例外でスレッドが終わると、その後に頼まれたアイコンの処理がいつまでも終わらなくなる。
+        /// 結果を返す処理は <see cref="Enqueue{T}"/> で例外を処理しているが、読み込み部品の破棄などはここで受け止める。
+        /// </remarks>
+        /// <param name="work">処理</param>
+        internal static void RunWork(Action work)
+        {
+            try
+            {
+                work();
+            }
+            catch (Exception)
+            {
+                // 処理によって例外の型が決まっていないため、すべて受け止めて次の処理に進む
+            }
         }
 
         /// <summary>
@@ -707,12 +732,34 @@ namespace MCModelRenderer.Utils
         /// </summary>
         private void DeleteCacheFiles()
         {
-            if (!Directory.Exists(CacheDirectory))
+            DeleteCacheFiles(CacheDirectory);
+        }
+
+        /// <summary>
+        /// フォルダとその下のフォルダの PNG ファイルを消す。消せないファイル、開けないフォルダは残す。
+        /// </summary>
+        /// <param name="directory">フォルダ</param>
+        internal static void DeleteCacheFiles(string directory)
+        {
+            if (!Directory.Exists(directory))
             {
                 return;
             }
 
-            foreach (string file in Directory.EnumerateFiles(CacheDirectory, "*.png", SearchOption.AllDirectories))
+            // 先に一覧を作る（開けないフォルダは飛ばす。消している間にフォルダが消えても、一覧作りの途中で止まらないよう例外を受け止める）
+            List<string> files;
+            try
+            {
+                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+                files = Directory.EnumerateFiles(directory, "*.png", options).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // フォルダごと消された・開けなくなったときは、消すものが無いものとして扱う
+                return;
+            }
+
+            foreach (string file in files)
             {
                 try
                 {
