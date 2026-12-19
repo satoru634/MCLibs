@@ -208,6 +208,11 @@ namespace MCModelRenderer.Utils
         /// jar の中身（アイテムの一覧・表示名・追加した MOD）を読み直すよう、読み込み部品も作り直す。
         /// ほかのインスタンスも、次にアイコンや表示名を頼まれたときに、覚えている結果と読み込み部品を捨てる。
         /// </para>
+        /// <para>
+        /// 消す処理を待ち行列に入れてから、キャッシュを消した回数を増やす。ほかのインスタンスは回数の違いに気づいてからアイコンの処理を入れるので、
+        /// その処理は必ず消した後に行われる（回数を先に増やすと、消す前に新しいアイコンを作って（または消す前のファイルを見つけて）パスを返し、そのファイルを消してしまう）。
+        /// 消す処理は、その前にこのインスタンスを破棄しても行う（ほかのインスタンスが、消したものとして作り直すため）。
+        /// </para>
         /// </remarks>
         /// <returns>消し終わったら完了するタスク</returns>
         /// <exception cref="ObjectDisposedException">破棄した後に呼んだ</exception>
@@ -216,15 +221,25 @@ namespace MCModelRenderer.Utils
             lock (_lock)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                _cacheGeneration = Interlocked.Increment(ref s_cacheGeneration);
                 ResetLoaded();
 
                 // 読み込み部品を捨てる処理（ResetLoaded で待ち行列に入れた）の後に消す
-                return Enqueue<object?>(() =>
+                var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                s_queue.Value.Add(() =>
                 {
-                    DeleteCacheFiles();
-                    return null;
+                    try
+                    {
+                        DeleteCacheFiles();
+                    }
+                    finally
+                    {
+                        completion.TrySetResult();
+                    }
                 });
+
+                // 消す処理を入れた後に回数を増やす（Interlocked はメモリバリアになるので、回数の違いに気づいたスレッドからは、消す処理が待ち行列に見える）
+                _cacheGeneration = Interlocked.Increment(ref s_cacheGeneration);
+                return completion.Task;
             }
         }
 
