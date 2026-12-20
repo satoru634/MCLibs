@@ -128,4 +128,5 @@
 
   <!-- エラー -->
   <data name="Error_McaNotFound" xml:space="preserve"><value>MCA Rebornが見つかりません。</value></data>
+  <data name="Error_SkinNotSupported" xml:space="preserve"><value>このバージョンの MCA Reborn（{0}）のスキンは、まだ生成できません。</value></data>
 </root>

@@ -18,6 +18,12 @@ namespace MCALib.Data
         public static readonly McaModVersion V1DataFormat = Parse("7.7.0-beta.1");
 
         /// <summary>
+        /// スキンの顔と髪の構成が変わった最初の版。この版から、髪は層（skins/layered_hair）で描き、顔のテクスチャは性別のフォルダが無くなり、
+        /// 目の色は虹彩の部分に掛けるようになる（スキンの組み立て方式は <see cref="Utils.VillagerSkinGenerator.CreateComposer"/> で選ぶ）。
+        /// </summary>
+        public static readonly McaModVersion LayeredSkin = Parse("7.6.28-beta.1");
+
+        /// <summary>
         /// メジャーバージョン
         /// </summary>
         public int Major { get; }

@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using fNbt;
 using MCToolsCommonLib.Common;
 using OpenCvSharp;
@@ -31,19 +32,23 @@ namespace MCLibsTests.Helpers
         /// </summary>
         /// <param name="gameDirectory">ゲームディレクトリ</param>
         /// <param name="hairColormapPng">髪のカラーマップ（PNG）。null なら白一色の 4x4</param>
+        /// <param name="modVersion">mods.toml の version（例: 7.6.12+1.20.1）。null なら書かない（バージョンが分からない jar）</param>
+        /// <param name="addEntries">ほかのエントリを足す処理（同じ名前のエントリは足せない）</param>
         /// <returns>作成した jar のパス</returns>
-        public static string CreateModJar(string gameDirectory, byte[]? hairColormapPng = null)
+        public static string CreateModJar(string gameDirectory, byte[]? hairColormapPng = null, string? modVersion = null, Action<ZipArchive>? addEntries = null)
         {
             Directory.CreateDirectory(Path.Combine(gameDirectory, "resourcepacks"));
 
             Scalar white = new Scalar(255, 255, 255, 255);
             Scalar transparent = new Scalar(0, 0, 0, 0);
+            string versionLine = (modVersion == null) ? "" : $"version=\"{modVersion}\"";
             return TestZip.Create(Path.Combine(gameDirectory, "mods", "mca.jar"), zip =>
             {
-                zip.AddText("META-INF/mods.toml", """
+                zip.AddText("META-INF/mods.toml", $"""
                     modLoader="javafml"
                     [[mods]]
                     modId="mca"
+                    {versionLine}
                     """);
                 zip.AddPng("assets/mca/textures/colormap/villager_skin.png", white, 4);
                 zip.AddBytes("assets/mca/textures/colormap/villager_hair.png", hairColormapPng ?? TestZip.EncodePng(white, 4));
@@ -55,6 +60,7 @@ namespace MCLibsTests.Helpers
 
                 zip.AddPng($"assets/{HairTexture.Replace(':', '/')}", white, SkinSize);
                 zip.AddPng($"assets/{ClothesTexture.Replace(':', '/')}", transparent, SkinSize);
+                addEntries?.Invoke(zip);
             });
         }
 
