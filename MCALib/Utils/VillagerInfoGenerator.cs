@@ -407,6 +407,15 @@ namespace MCALib.Utils
         }
 
         /// <summary>
+        /// スキンを生成できるか（MCA Reborn の jar のバージョンに合うスキンの組み立て方式があるか。<see cref="VillagerSkinGenerator.CanGenerateSkin"/>）
+        /// </summary>
+        /// <remarks>
+        /// false のとき、スキンの出力（<see cref="OutputSkin"/>・<see cref="OutputSkinForVillage"/>）は <see cref="NotSupportedException"/> になり、
+        /// 顔のサムネイル（<see cref="GenerateFaceThumb"/>）は透明な画像になる。
+        /// </remarks>
+        public bool CanGenerateSkin => _skinGenerator.CanGenerateSkin;
+
+        /// <summary>
         /// 対象村人のスキン出力
         /// </summary>
         /// <remarks>
@@ -414,6 +423,7 @@ namespace MCALib.Utils
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="villageName">村の名前</param>
+        /// <exception cref="NotSupportedException">スキンを生成できないとき（<see cref="CanGenerateSkin"/> が false）。出力先のフォルダは作らない</exception>
         public void OutputSkin(string outputBasePath, string villageName)
         {
             OutputSkinTo(Path.Combine(outputBasePath, villageName, "skins"), FindVillage(villageName));
@@ -428,6 +438,7 @@ namespace MCALib.Utils
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="village">村（<see cref="VillageList"/> の要素）</param>
+        /// <exception cref="NotSupportedException">スキンを生成できないとき（<see cref="CanGenerateSkin"/> が false）。出力先のフォルダは作らない</exception>
         /// <remarks>
         /// 名前を受け取る <see cref="OutputSkin"/> のオーバーロードにすると、null リテラルを渡す呼び出しがあいまいになるため、別の名前にしている。
         /// </remarks>
@@ -589,6 +600,9 @@ namespace MCALib.Utils
         /// <param name="village">村（null なら村人は無い）</param>
         private void OutputSkinTo(string outputDir, VillageInfo? village)
         {
+            // スキンを生成できないときは、空のフォルダを作らずに知らせる
+            _skinGenerator.ThrowIfCannotGenerateSkin();
+
             // 出力先のディレクトリを作成
             if (!Directory.Exists(outputDir))
             {

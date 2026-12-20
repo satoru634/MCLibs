@@ -183,5 +183,20 @@ namespace MCLibsTests.MCALib.Data
         {
             Assert.Equal(expectedNewFormat, McaModVersion.Parse(text) >= McaModVersion.V1DataFormat);
         }
+
+        // ── LayeredSkin ───────────────────────────────────────────────────────
+
+        [Theory]
+        [InlineData("7.6.12+1.20.1", false)]
+        [InlineData("7.6.27+1.20.1", false)]
+        [InlineData("7.6.28-alpha.1+1.20.1", false)]   // alpha は beta より前
+        [InlineData("7.6.28-beta.1+1.20.1", true)]
+        [InlineData("7.6.28-beta.10+1.20.1", true)]
+        [InlineData("7.6.28+1.20.1", true)]
+        [InlineData("7.7.3+1.20.1", true)]
+        public void LayeredSkin_IsFirstVersionOfNewSkin(string text, bool expected)
+        {
+            Assert.Equal(expected, McaModVersion.Parse(text) >= McaModVersion.LayeredSkin);
+        }
     }
 }

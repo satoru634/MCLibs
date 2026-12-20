@@ -1,16 +1,7 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.IO;
+﻿using System.IO;
 using System.Windows.Media.Imaging;
 using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
-using System.Drawing;
-using static System.Runtime.InteropServices.JavaScript.JSType;
-using System.Diagnostics;
-using System.IO.Compression;
 using MCToolsCommonLib.Common;
 using MCToolsCommonLib.Util;
 using MCALib.Data;
@@ -22,106 +13,131 @@ namespace MCALib.Utils
     /// <summary>
     /// MCAの村人のスキンを生成するためのクラス
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// スキンの組み立ては、MCA Reborn の jar のバージョンに合った方式（<see cref="ISkinComposer"/>）に任せる（<see cref="CreateComposer"/>）。
+    /// 7.6.28-beta.1 より前（バージョンが分からないときも含む）は <see cref="LegacySkinComposer"/>。
+    /// それ以降の jar の方式（髪の層・目の色の塗り分け）はまだ無いため、<see cref="CanGenerateSkin"/> が false になり、
+    /// スキンの生成（<see cref="GenerateSkin"/>・<see cref="OutputSkin"/>）は <see cref="NotSupportedException"/> になる。
+    /// 顔のサムネイル（<see cref="GenerateFaceThumb"/>）は、村人の一覧を出せるよう透明な画像を返す。
+    /// </para>
+    /// </remarks>
     public class VillagerSkinGenerator : IDisposable
     {
         /// <summary>
-        /// アルビノの村人のカラーマップの参照位置に掛ける倍率（色を薄くする）
+        /// アルビノの村人のカラーマップの参照位置に掛ける倍率（色を薄くする。<see cref="LegacySkinComposer.AlbinismColormapFactor"/> と同じ）
         /// </summary>
-        public const float AlbinismColormapFactor = 0.1F;
+        public const float AlbinismColormapFactor = LegacySkinComposer.AlbinismColormapFactor;
 
         /// <summary>
-        /// ゲームディレクトリのパス
+        /// テクスチャとカラーマップ
         /// </summary>
-        private string _gameDirectory = "";
+        private readonly SkinTextureSource _textures;
 
         /// <summary>
-        /// MODコレクター
+        /// スキンの組み立て方式（jar のバージョンに合う方式が無ければ null）
         /// </summary>
-        private ModCollector _modCollector;
-
-        /// <summary>
-        /// JARローダー
-        /// </summary>
-        private JarLoader _jarLoader;
-
-        /// <summary>
-        /// リソースパック情報
-        /// </summary>
-        private ResourcePackInfo _resourcePack;
-
-        /// <summary>
-        /// スキンの色データ
-        /// </summary>
-        private Mat<Vec4b> _skinColor;
-
-        /// <summary>
-        /// 髪の色データ
-        /// </summary>
-        private Mat<Vec4b> _hairColor;
+        private readonly ISkinComposer? _composer;
 
         /// <summary>
         /// 破棄済みフラグ
         /// </summary>
         private bool _disposed = false;
 
+        /// <summary>
+        /// テクスチャを持たないインスタンスを作る（ファイル名の生成などに使う。組み立て方式は <see cref="LegacySkinComposer"/>）。
+        /// </summary>
         public VillagerSkinGenerator()
         {
-            _gameDirectory = "";
-            _modCollector = new ModCollector();
-            _jarLoader = new JarLoader();
-            _resourcePack = new ResourcePackInfo("");
-            _skinColor = new Mat<Vec4b>();
-            _hairColor = new Mat<Vec4b>();
+            _textures = new SkinTextureSource();
+            ModVersion = null;
+            _composer = CreateComposer(ModVersion, _textures);
         }
 
         /// <summary>
         /// コンストラクタ
         /// </summary>
         /// <param name="gameDirectory">ゲームディレクトリのパス</param>
+        /// <exception cref="FileNotFoundException">mods フォルダに MCA Reborn の jar が無いとき</exception>
         public VillagerSkinGenerator(string gameDirectory)
         {
-            _gameDirectory = gameDirectory;
-            _modCollector = new ModCollector(Path.Combine(_gameDirectory, "mods"), "ja-jp");
+            ModCollector modCollector = new ModCollector(Path.Combine(gameDirectory, "mods"), "ja-jp");
 
             // MCA Rebornがない場合は例外を投げる
-            string mcaModPath = _modCollector.GetModPath("mca");
+            string mcaModPath = modCollector.GetModPath("mca");
             if (mcaModPath == "")
             {
                 throw new FileNotFoundException(MCAStrings.Get("Error_McaNotFound"));
             }
 
-            _jarLoader = new JarLoader(mcaModPath, "ja-jp");
+            JarLoader jarLoader = new JarLoader(mcaModPath, "ja-jp");
 
-            _resourcePack = new ResourcePackInfo(Path.Combine(_gameDirectory, "resourcepacks"));
-            _resourcePack.GetList();
+            ResourcePackInfo resourcePack = new ResourcePackInfo(Path.Combine(gameDirectory, "resourcepacks"));
+            resourcePack.GetList();
 
-            _skinColor = _jarLoader.LoadImage("assets/mca/textures/colormap/villager_skin.png");
-            _hairColor = _jarLoader.LoadImage("assets/mca/textures/colormap/villager_hair.png");
+            _textures = new SkinTextureSource(gameDirectory, jarLoader, resourcePack);
+            ModVersion = McaModVersion.TryParse(jarLoader.GetModVersion(), out McaModVersion? version) ? version : null;
+            _composer = CreateComposer(ModVersion, _textures);
+        }
+
+        /// <summary>
+        /// MCA Reborn の jar のバージョン（mods.toml の version。分からないときは null）
+        /// </summary>
+        public McaModVersion? ModVersion { get; }
+
+        /// <summary>
+        /// スキンを生成できるか（jar のバージョンに合う組み立て方式があるか）
+        /// </summary>
+        public bool CanGenerateSkin => _composer != null;
+
+        /// <summary>
+        /// jar のバージョンに合うスキンの組み立て方式を作る。
+        /// </summary>
+        /// <param name="version">MCA Reborn の jar のバージョン（分からないときは null）</param>
+        /// <param name="textures">テクスチャとカラーマップ</param>
+        /// <returns>組み立て方式。合う方式がまだ無い（<see cref="McaModVersion.LayeredSkin"/> 以降の）ときは null</returns>
+        public static ISkinComposer? CreateComposer(McaModVersion? version, SkinTextureSource textures)
+        {
+            // 7.6.28-beta.1 以降の方式（LayeredSkinComposer）は、後の段階で作る
+            if (UsesLayeredSkin(version))
+            {
+                return null;
+            }
+
+            return new LegacySkinComposer(textures);
+        }
+
+        /// <summary>
+        /// jar が、顔と髪の新しい構成（髪の層、性別の無い顔のテクスチャ）の版か調べる。
+        /// </summary>
+        /// <param name="version">MCA Reborn の jar のバージョン（分からないときは null）</param>
+        /// <returns><see cref="McaModVersion.LayeredSkin"/> 以降なら true。分からないときは false（古い jar と同じに扱う）</returns>
+        public static bool UsesLayeredSkin(McaModVersion? version)
+        {
+            return (version != null) && (version >= McaModVersion.LayeredSkin);
         }
 
         /// <summary>
         /// Disposeメソッド
         /// </summary>
-        /// <param name="disposing"></param>
+        /// <remarks>
+        /// このクラス自体はアンマネージドリソースを直接持たない（画像は OpenCvSharp の <see cref="Mat"/> が自分のファイナライザーでも解放する）ため、ファイナライザーは持たない。
+        /// ファイナライザーから Dispose(false) でフィールドに触れると、コンストラクターが途中で例外になったインスタンス
+        /// （MCA の jar が無いときなど。<see cref="_textures"/> が未設定）が GC で回収されたときに、NullReferenceException でプロセスが終了する
+        /// （<see cref="VillagerInfoGenerator"/> と同じ）。
+        /// </remarks>
+        /// <param name="disposing">Dispose() から呼ばれた場合は true</param>
         protected virtual void Dispose(bool disposing)
         {
-            if (_disposed == false)
+            if (_disposed)
             {
-                _disposed = true;
-                if (_skinColor != null)
-                {
-                    _skinColor.Dispose();
-                }
+                return;
+            }
 
-                if (_hairColor != null)
-                {
-                    _hairColor.Dispose();
-                }
-
-                if (disposing == true)
-                {
-                    GC.SuppressFinalize(this);
-                }
+            _disposed = true;
+            if (disposing)
+            {
+                _textures.Dispose();
             }
         }
 
@@ -131,14 +147,7 @@ namespace MCALib.Utils
         public void Dispose()
         {
             Dispose(true);
-        }
-
-        /// <summary>
-        /// デストラクタ
-        /// </summary>
-        ~VillagerSkinGenerator()
-        {
-            Dispose(false);
+            GC.SuppressFinalize(this);
         }
 
         /// <summary>
@@ -147,6 +156,7 @@ namespace MCALib.Utils
         /// <param name="data">村人データ</param>
         /// <param name="outputBasePath">出力先パス</param>
         /// <param name="uuidOnly">ファイル名をUUIDのみにするかのフラグ</param>
+        /// <exception cref="NotSupportedException">jar のバージョンに合う組み立て方式が無いとき（<see cref="CanGenerateSkin"/> が false）</exception>
         public void OutputSkin(in MCAVillagerInfo data, string outputBasePath, bool uuidOnly = true)
         {
             // スキン生成
@@ -176,6 +186,9 @@ namespace MCALib.Utils
         /// <summary>
         /// サムネイル(顔)の生成
         /// </summary>
+        /// <remarks>
+        /// スキンを生成できない（<see cref="CanGenerateSkin"/> が false）ときは、例外にせず透明な画像を返す（村人の一覧は出せるようにする）。
+        /// </remarks>
         /// <param name="data">村人データ</param>
         /// <param name="size">サムネイルのサイズ</param>
         /// <returns>サムネイル</returns>
@@ -184,7 +197,13 @@ namespace MCALib.Utils
             BitmapSource thumb;
             using (ResourcesTracker tracker = new ResourcesTracker())
             {
-                Mat<Vec4b> img = GenerateSkin(data);
+                if (_composer == null)
+                {
+                    Mat transparent = tracker.T(new Mat(size, size, MatType.CV_8UC4, Scalar.All(0)));
+                    return BitmapSourceConverter.ToBitmapSource(transparent);
+                }
+
+                Mat<Vec4b> img = tracker.T(_composer.ComposeSkin(data));
                 Mat<Vec4b> outImg = tracker.T(new Mat<Vec4b>(img.Clone(CommonDefine.SkinFrontPositions["head"])));
                 ImageProcessing.ImageOverlay(tracker.T(new Mat<Vec4b>(img.Clone(CommonDefine.SkinFrontPositions["head_armor"]))), ref outImg);
                 thumb = BitmapSourceConverter.ToBitmapSource(tracker.T(new Mat<Vec4b>(outImg.Resize(new OpenCvSharp.Size(size, size), interpolation: InterpolationFlags.Nearest))));
@@ -197,184 +216,25 @@ namespace MCALib.Utils
         /// スキン生成
         /// </summary>
         /// <param name="data">村人データ</param>
-        /// <returns>スキン</returns>
+        /// <returns>スキン（呼び出し側で破棄する）</returns>
+        /// <exception cref="NotSupportedException">jar のバージョンに合う組み立て方式が無いとき（<see cref="CanGenerateSkin"/> が false）</exception>
         public Mat<Vec4b> GenerateSkin(in MCAVillagerInfo data)
         {
-            Mat<Vec4b> img = new Mat<Vec4b>();
-            using (ResourcesTracker tracker = new ResourcesTracker())
+            ThrowIfCannotGenerateSkin();
+            return _composer!.ComposeSkin(data);
+        }
+
+        /// <summary>
+        /// スキンを生成できないとき（<see cref="CanGenerateSkin"/> が false）、<see cref="NotSupportedException"/> を投げる。
+        /// </summary>
+        /// <exception cref="NotSupportedException">jar のバージョンに合う組み立て方式が無いとき</exception>
+        internal void ThrowIfCannotGenerateSkin()
+        {
+            if (_composer == null)
             {
-                img = new Mat<Vec4b>(GetBaseSkin(tracker, data));
-                OverlayEye(tracker, data, ref img);
-                OverlayHair(tracker, data, ref img);
-                OverlayClothing(tracker, data, ref img);
+                throw new NotSupportedException(MCAStrings.Format("Error_SkinNotSupported", ModVersion?.Text ?? ""));
             }
 
-            return img;
-        }
-
-        /// <summary>
-        /// リソースデータ取得
-        /// </summary>
-        /// <param name="tracker">リソーストラッカー</param>
-        /// <param name="orgPath">元のパス</param>
-        /// <returns>画像</returns>
-        private Mat<Vec4b> GetTextureData(in ResourcesTracker tracker, string orgPath)
-        {
-            string nameSpace = orgPath.Split(':')[0];
-            string path = orgPath.Replace(":", "/");
-            Mat<Vec4b> img;
-
-            // 名前空間で処理を分岐
-            switch (nameSpace)
-            {
-                // mcaの場合
-                case "mca":
-                    if (_resourcePack.ExistsResource(nameSpace , path))
-                    {
-                        // リソースパックから取得
-                        img = _resourcePack.GetTextureData(tracker, path, nameSpace);
-                    }
-                    else
-                    {
-                        // JARローダーから画像を取得
-                        img = tracker.T(_jarLoader.LoadImage($"assets/{path}"));
-                    }
-
-                    break;
-
-                // immersive_libraryの場合は、ゲームディレクトリ配下のimmersive_libraryから画像を取得
-                case "immersive_library":
-                    path = path.Replace("/", "\\");
-                    img = tracker.T(new Mat<Vec4b>(Cv2.ImRead(Path.Combine(_gameDirectory, path + ".png"), ImreadModes.Unchanged)));
-                    break;
-
-                // その他の名前空間の場合は、リソースパックから画像を取得
-                default:
-                    img = _resourcePack.GetTextureData(tracker, path, nameSpace);
-                    break;
-            }
-
-            return img;
-        }
-
-        /// <summary>
-        /// 素体画像パス取得
-        /// </summary>
-        /// <param name="geneSkin">スキンID</param>
-        /// <param name="gender">性別</param>
-        /// <returns>素体画像</returns>
-        private Mat<Vec4b> GetOriginalSkinPath(in ResourcesTracker tracker, float geneSkin, string gender)
-        {
-            int skinID = (int)Math.Min(4.0F, Math.Max(0.0F, geneSkin * 5));
-            return GetTextureData(tracker, $"mca:skins/skin/{gender}/{skinID}.png");
-        }
-
-        /// <summary>
-        /// カラーマップの参照位置に掛ける倍率を取得する（アルビノなら色を薄くする）。
-        /// </summary>
-        /// <param name="data">村人データ</param>
-        /// <returns>倍率</returns>
-        private static float GetColormapFactor(in MCAVillagerInfo data)
-        {
-            return data.IsAlbino ? AlbinismColormapFactor : 1.0F;
-        }
-
-        /// <summary>
-        /// 髪の色取得
-        /// </summary>
-        /// <param name="data">村人データ</param>
-        /// <returns>髪の色（BGRA）</returns>
-        private Vec4b GetHairColor(in MCAVillagerInfo data)
-        {
-            VillagerAppearance appearance = data.Appearance;
-            Vec4b color;
-            if (appearance.IsHairDyed)
-            {
-                // 染めている場合は HairColor（ARGB）の色を使う
-                int hairColor = appearance.HairColor;
-                color = new Vec4b((byte)(hairColor & 0xFF), (byte)((hairColor >> 8) & 0xFF), (byte)((hairColor >> 16) & 0xFF), 255);
-            }
-            else
-            {
-                float factor = GetColormapFactor(data);
-                int x = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GenePheomelanin) * factor, (float)(_hairColor.Width - 1));
-                int y = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GeneEumelanin) * factor, (float)(_hairColor.Height - 1));
-                color = _hairColor.GetIndexer()[y, x];
-            }
-
-            return color;
-        }
-
-        /// <summary>
-        /// 素体取得
-        /// </summary>
-        /// <param name="tracker">リソーストラッカー</param>
-        /// <param name="data">村人データ</param>
-        /// <returns>素体画像</returns>
-        private Mat<Vec4b> GetBaseSkin(in ResourcesTracker tracker, in MCAVillagerInfo data)
-        {
-            VillagerAppearance appearance = data.Appearance;
-            float factor = GetColormapFactor(data);
-            Mat<Vec4b> img = GetOriginalSkinPath(tracker, appearance.GetGene(VillagerAppearance.GeneSkin), data.Gender);
-            int x = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GeneHemoglobin) * factor, (float)(_skinColor.Width - 1));
-            int y = (int)CommonLib.ClampFloor<float>(appearance.GetGene(VillagerAppearance.GeneMelanin) * factor, (float)(_skinColor.Height - 1));
-            Vec4b color = _skinColor.GetIndexer()[y, x];
-            ImageProcessing.ImageMultiply(color, ref img);
-            return img;
-        }
-
-        /// <summary>
-        /// 目のレンダリング
-        /// </summary>
-        /// <param name="tracker">リソーストラッカー</param>
-        /// <param name="data">村人データ</param>
-        /// <param name="img">レンダリング元の画像</param>
-        private void OverlayEye(in ResourcesTracker tracker, in MCAVillagerInfo data, ref Mat<Vec4b> img)
-        {
-            int index = (int)Math.Min((float)(CommonDefine.MCAFaceCount - 1), Math.Max(0.0F, data.Appearance.GetGene(VillagerAppearance.GeneFace) * (float)CommonDefine.MCAFaceCount));
-            string hetero = data.IsHeterochromia ? "_hetero" : "";
-            Mat<Vec4b> eyeImg = GetTextureData(tracker, $"mca:skins/face/normal/{data.Gender}/{index}{hetero}.png");
-            ImageProcessing.ImageOverlay(eyeImg, ref img);
-            return;
-        }
-
-        /// <summary>
-        /// 髪のレンダリング
-        /// </summary>
-        /// <remarks>
-        /// <see cref="VillagerAppearance.Hair"/> の1枚だけを描く。髪の層（<see cref="VillagerAppearance.HairLayers"/>）は描かないため、
-        /// 7.7.x で髪型の移行を通った村人（Hair が空）は髪が描かれない。
-        /// </remarks>
-        /// <param name="tracker">リソーストラッカー</param>
-        /// <param name="data">村人データ</param>
-        /// <param name="img">レンダリング元の画像</param>
-        private void OverlayHair(in ResourcesTracker tracker, in MCAVillagerInfo data, ref Mat<Vec4b> img)
-        {
-            if (string.IsNullOrEmpty(data.Appearance.Hair))
-            {
-                return;
-            }
-
-            Mat<Vec4b> hairImg = GetTextureData(tracker, data.Appearance.Hair);
-            ImageProcessing.ImageMultiply(GetHairColor(data), ref hairImg);
-            ImageProcessing.ImageOverlay(hairImg, ref img);
-            return;
-        }
-
-        /// <summary>
-        /// 服のレンダリング
-        /// </summary>
-        /// <param name="tracker">リソーストラッカー</param>
-        /// <param name="data">村人データ</param>
-        /// <param name="img">レンダリング元の画像</param>
-        private void OverlayClothing(in ResourcesTracker tracker, in MCAVillagerInfo data, ref Mat<Vec4b> img)
-        {
-            if (string.IsNullOrEmpty(data.Appearance.Clothes))
-            {
-                return;
-            }
-
-            ImageProcessing.ImageOverlay(GetTextureData(tracker, data.Appearance.Clothes), ref img);
             return;
         }
     }

@@ -7,7 +7,7 @@
 - `BlockModelLoarder`（Loader ではない）、`ExsistsItemID`、`AddTexureImages`、`GetMincraftPath`
 - `ResourcePackInfo.cs` の名前空間は `MCToolsCommonLib.Util`（他は `MCToolsCommonLib.Utils`）
 - `CommonLib` などの静的メソッドは `static public` の順で宣言されています。新規追加時も合わせてください。
-- MCALib: `MCAVillagerInfo.RecordResidenceVillageName` の引数名は `regident`（resident ではない）。`VillagerInfoGenerator` はこのメソッドを使わず、住民リスト（`_residentVillages`）から村の名前を設定します。`VillagerSkinGenerator.GetOriginalSkinPath` はパスではなく素体画像を返します。
+- MCALib: `MCAVillagerInfo.RecordResidenceVillageName` の引数名は `regident`（resident ではない）。`VillagerInfoGenerator` はこのメソッドを使わず、住民リスト（`_residentVillages`）から村の名前を設定します。
 
 ## MCALib（MCA Reborn）の前提
 
@@ -26,9 +26,10 @@
 - MCALib の英語のリソース（`Strings.en.resx`）は、サテライトアセンブリ（`en/MCALib.resources.dll`）にせず MCALib 本体に埋め込んでいます（MCALib.csproj の `WithCulture="false"`）。利用側ツールが Costura.Fody で MCALib を exe に埋め込むと、バイト列から読み込まれた MCALib からはサテライトアセンブリが読めず、英語にならなかったためです。そのため `MCAStrings` は `ResourceManager` のカルチャによるフォールバックを使わず、`ResourceManager`（日本語）と `EnglishResourceManager`（英語）を引き分けます。言語を足すときも同じ形にしてください。
 - 好感度（`Hearts`）はプレイヤー UUID をキーにした辞書ですが、取得するのは `level.dat` のプレイヤー（シングルプレイのプレイヤー）1人分だけです。そのプレイヤーとの記憶（`memories`）がない村人は辞書に登録されないため、値は `GetHearts` で取得してください（記録がなければ 0）。
 - `MCAVillagerInfoMap` はコンストラクタに引数があるため、`CommonLib.WriteCsv<T, TMap>`（`RegisterClassMap<TMap>()` で引数なしのコンストラクタを使う）では出力できません。`CommonLib.WriteCsv(path, data, new MCAVillagerInfoMap(playerUUID))` を使ってください。また、CsvHelper の `Map` には辞書のインデクサー（`m => m.Hearts[uuid]`）を書けないため、好感度の列は `Convert` で出力しています。
-- アルビノ・オッドアイは項目として持たず、特性（`TraitIds` の `mca:albinism`・`mca:heterochromia`）から求めます（`IsAlbino`・`IsHeterochromia`）。アルビノの村人は、スキン生成でカラーマップの参照位置を 0.1 倍（`VillagerSkinGenerator.AlbinismColormapFactor`）にして色を薄くしています。CSV の `albinism` 列には以前と同じく 0.1 / 1 を出力します。
+- アルビノ・オッドアイは項目として持たず、特性（`TraitIds` の `mca:albinism`・`mca:heterochromia`）から求めます（`IsAlbino`・`IsHeterochromia`）。アルビノの村人は、スキン生成でカラーマップの参照位置を 0.1 倍（`VillagerSkinGenerator.AlbinismColormapFactor`。`LegacySkinComposer.AlbinismColormapFactor` と同じ値）にして色を薄くしています。CSV の `albinism` 列には以前と同じく 0.1 / 1 を出力します。
 - A 形式の髪の色（float 3つ）は、読み込み時に MCA と同じ規則で `HairColor`（ARGB）に変換します（0〜1 を 255 倍して四捨五入）。以前のスキン生成は切り捨てだったため、染めた髪の色が 1 ずれることがあります。CSV の `hair_color_*` 列は `HairColor` を 0〜1 に戻した値です。
 - `VillagerSkinGenerator` は MCA の jar を言語 `ja-jp` 固定で開きます。
+- スキンの組み立て方式は、村人のデータの形式ではなく MCA の jar のバージョンで選びます（テクスチャは jar の中のものを使うため）。7.6.28-beta.1 以降の jar ではスキンを生成できず（`CanGenerateSkin` が false）、出力は `NotSupportedException`、顔のサムネイルは透明な画像になります。`mods.toml` の `version` が読めない jar は、古い jar と同じ方式で作ります。
 - 表示名（`McaNameResolver`・`JarLoader.GetTranslation`）は、Minecraft と同じく選んだ言語に無いキーを `en_us` で引きます。`JarLoader` は一度読んだ言語の表を覚えておくので、jar を差し替えたときは `JarLoader`（`McaNameResolver`）を作り直してください。言語コードは `ja-JP` のような形でも `ja_jp` に直して引きます。`JarLoader` のコンストラクタは `mods.toml` を解析する（`GetNameSpace`）ので、壊れた jar では例外になります。`ModCollector.GetModVersion`・`McaNameResolver` はこれを捕まえて「バージョンなし」「jar なし」にします。`McaNameResolver(gameDirectory)` は、mods フォルダに壊れた jar が1つでもあると（`ModCollector` が例外になるため）MCA の jar も見つからない扱いになり、名前は ID のまま表示されます。言語ファイルの JSON が壊れているときは、そのファイルが無いものとして扱います（1つのファイルの中で重なったキーは後の値）。
 - 性格の名前を引く順番は、jar が `7.7.0-beta.1`（`McaModVersion.V1DataFormat`。C 形式の最初の版）以降かで切り替えます（設計書の「7.7.0」は、SemVer では 7.7.0 のベータ版を含まないため、ベータ版も新しい順にしています）。jar のバージョンが読めないときは古い jar と同じ順にします。7.6.12 の jar の言語ファイルには `personality.upbeat` などの新しい名前が無いので、C 形式の村人の性格（`mca:upbeat` など）は ID のまま表示されます。
 - 気分の段階は MCA 7.6.12 の jar の `MoodGroup.getLevel` を逆アセンブルして確かめました（`(気分 + 15) × 段階の数 ÷ 30` を 0〜6 に丸める）。気分 12 は「大喜び」（段階 6）です。
