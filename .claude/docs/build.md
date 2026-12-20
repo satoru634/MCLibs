@@ -13,7 +13,7 @@ dotnet test MCLibs.sln
 - `PlatformTarget`: `x64`
 - `UseWPF`: `true`、`Nullable`: `enable`、`ImplicitUsings`: `enable`
 
-MCModelRenderer は、テストから internal のメソッドを呼べるよう `InternalsVisibleTo`（`MCLibsTests`）を設定しています。
+MCModelRenderer と MCALib は、テストから internal のメソッドを呼べるよう `InternalsVisibleTo`（`MCLibsTests`）を設定しています。
 
 ## 依存パッケージ
 

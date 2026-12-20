@@ -51,7 +51,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
-| `Data/` | `CommonDefine` | 定数定義。衛兵として数える職業 ID（`GuardProfessionIds`）、人口に数えない職業 ID（`NonResidentProfessionIds`）、`EntityType`、`AgeState`（Baby=1〜Adult=5）、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22） |
+| `Data/` | `CommonDefine` | 定数定義。衛兵として数える職業 ID（`GuardProfessionIds`）、人口に数えない職業 ID（`NonResidentProfessionIds`）、`EntityType`、`AgeState`（Baby=1〜Adult=5）、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22。古い方式）、スキン生成で使う特性の ID（アルビノ・オッドアイ・虹色の髪・虹色の目） |
 | | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT を C 形式に変換してから（「MCA のデータの形式の変換」の節）、性別・あだ名・好感度・気分・年齢・妊娠と赤ちゃんの性別・ゾンビ化の進行度・職業 ID（`ProfessionId`）とレベル・交易済み・村 ID（`VillageId`）・性格（`PersonalityId`、変換前の名前 `PersonalitySourceName`）・特性（`TraitIds`）・見た目（`Appearance`）・読み込んだときの形式（`DataFormat`）・装備（`Equipment`）・インベントリ（`Inventory`。`ItemStackInfo` の一覧）を取得する。アイテムはコンストラクタに渡された `IItemStackReader` で読む（省略時は `TagItemStackReader`）。キーが無いときは MCA の既定値にする。職業の表示名（`Profession`）は職業 ID から表示言語で求める。アルビノ・オッドアイ（`IsAlbino`・`IsHeterochromia`）は特性から求める。`GetHearts` で好感度（記録がなければ 0）、`GetNickname` であだ名、`GetSummary` で表示用の要約を返す |
 | | `VillagerEquipment` | 村人の装備（メインハンド・オフハンド・頭・胴・脚・足の `ItemStackInfo?`）。`HandItems` は [メイン, オフ]、`ArmorItems` は [足, 脚, 胴, 頭] の順に読む |
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
@@ -60,10 +60,10 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`。村の `reputation` から求める MCA の計算）・配り切れていない好感度（`UnspentHearts`）・住民の好感度の合計（`ResidentHearts`。`VillagerInfoGenerator` が村人から集計する）と、その2つを足した総好感度（`GetTotalHearts`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
 | | `MCAVillagerInfoMap`、`VillageInfoMap` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`）は末尾にある。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range`・`total_hearts` を足した（`reputation` は MCA の計算、`total_hearts` は住民の好感度の合計＋配り切れていない好感度） |
-| `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。スキンを生成できるか（`CanGenerateSkin`）。`IDisposable` |
+| `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、村の検索、CSV・スキンの出力。`IDisposable` |
 | | `VillagerSkinGenerator` | 村人の 64x64 のスキン画像を作る。組み立ては jar のバージョンに合った方式（`ISkinComposer`）に任せる（`CreateComposer`）。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
-| | `ISkinComposer`、`LegacySkinComposer` | スキンの組み立て方式。`LegacySkinComposer` は 7.6.28-beta.1 より前の jar の方式（素体 → 目 → 髪 → 服） |
-| | `SkinTextureSource` | スキンのテクスチャ（名前空間で MCA の jar・リソースパック・Immersive Library を切り替える）とカラーマップを引く。どの組み立て方式からも使う。`IDisposable` |
+| | `ISkinComposer`、`LegacySkinComposer`、`LayeredSkinComposer` | スキンの組み立て方式。`LegacySkinComposer` は 7.6.28-beta.1 より前の jar の方式（素体 → 目 → 髪 → 服）、`LayeredSkinComposer` はそれ以降の jar の方式（MCA 7.7.3 の `SkinExporter` の移植。肌 → 顔 → 服 → 髪の層） |
+| | `SkinTextureSource` | スキンのテクスチャ（名前空間で MCA の jar・リソースパック・Immersive Library を切り替える）とカラーマップを引く。テクスチャがあるかの確認（`Exists`・`TryGetTexture`）と、顔の一覧（jar の `assets/mca/eyes/normal.json`）の読み込み（`ReadFaceTextures`）もできる。どの組み立て方式からも使う。`IDisposable` |
 | | `McaNameResolver` | MCA の ID を表示名にする（性格・特性・気分の段階・建物の種類は MCA の jar の言語ファイルから、職業は `MCAStrings` から）。言語は `MCAStrings.Culture` で呼び出すたびに決める。「表示名の解決」の節 |
 | `Utils/Format/` | `McaFormatDetector` | 村人の NBT から形式（`McaDataFormat`）を判定する（村人1人ごと） |
 | | `McaEntityNormalizer`、`McaNormalizationResult` | A・B 形式の村人の NBT を C 形式に変換する（MCA 7.7.x の `McaDataFixers.update`・`PersonalityAndTraitsFix` の移植）。元の NBT はコピーしてから変換し、変換後の NBT・元の形式・変換前の性格の名前を返す（「MCA のデータの形式の変換」の節） |
@@ -144,20 +144,25 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
    - `SkinTextureSource` を作り、カラーマップ `assets/mca/textures/colormap/villager_skin.png` と `villager_hair.png` を読み込みます。
    - jar の `mods.toml` の `version` を `McaModVersion` にし（`ModVersion`。読めなければ null）、組み立て方式を選びます（`CreateComposer`）。
      - 7.6.28-beta.1（`McaModVersion.LayeredSkin`）より前、またはバージョンが分からないとき: `LegacySkinComposer`。
-     - それ以降: 方式がまだ無い（新しい方式 `LayeredSkinComposer` は後の段階で作る）ので、`CanGenerateSkin` が false になります。
-       このとき、`GenerateSkin`・`OutputSkin`、`VillagerInfoGenerator` のスキンの出力は `NotSupportedException`（`Error_SkinNotSupported`）になります。
-       出力は、出力先のフォルダを作る前に失敗します。顔のサムネイル（`GenerateFaceThumb`）は、村人の一覧を出せるよう透明な画像を返します。
-2. **スキンの合成**（`LegacySkinComposer.ComposeSkin`）。以下の順に重ねます。
+     - それ以降: `LayeredSkinComposer`。作るときに、jar の顔の一覧（`assets/mca/eyes/normal.json`）を MCA と同じ順に並べ替えて持ちます。
+2. **スキンの合成（古い方式）**（`LegacySkinComposer.ComposeSkin`）。以下の順に重ねます。
    - 値は `MCAVillagerInfo.Appearance`（遺伝子は `GetGene`）から取ります。アルビノ（特性 `mca:albinism`）は、カラーマップの参照位置を 0.1 倍（`AlbinismColormapFactor`）にします。
    - 素体: `mca:skins/skin/<gender>/<0〜4>.png`（遺伝子 `Skin` * 5 を 0〜4 に丸める）に、肌のカラーマップの色（X = `Hemoglobin`、Y = `Melanin`）を乗算します。
    - 目: `mca:skins/face/normal/<gender>/<0〜21>[_hetero].png`（遺伝子 `Face` * 22、オッドアイ（特性 `mca:heterochromia`）なら `_hetero`）。
    - 髪: `Hair` のテクスチャに髪の色を乗算します。染めていれば（`IsHairDyed`）`HairColor` の色、そうでなければ髪のカラーマップの色（X = `Pheomelanin`、Y = `Eumelanin`）を使います。`Hair` が空なら描きません（髪の層は描かない。7.7.x の新しい jar 向けのスキン生成は未対応）。
    - 服: `Clothes` のテクスチャ（空なら描かない）。
-3. **テクスチャの取得元**（`SkinTextureSource.GetTexture`）。`<名前空間>:<パス>` の名前空間で切り替えます。
+3. **スキンの合成（新しい方式）**（`LayeredSkinComposer.ComposeSkin`）。MCA 7.7.3 の `SkinExporter.createSkin` と同じく、透明な 64x64 の画像に以下の順に重ねます。
+   - 重ねるときは、テクスチャの RGB と不透明度に色の成分を掛け（整数で 255 で割る）、不透明なら置き換え、半透明なら下と混ぜます（`BlendPixel`）。テクスチャは画像より大きい部分を使いません（縮小しない）。無いテクスチャは飛ばします。
+   - 肌: `Skin` があればそれ、空なら `mca:skins/skin/<gender>/<0〜4>.png`（遺伝子 `Skin` * 5）。`SkinColor` が指定されていればその色、そうでなければ肌のカラーマップの色を掛けます。
+   - 顔: 顔の一覧の件数 × 遺伝子 `Face` で選びます（一覧が無ければ古い方式と同じ性別のフォルダの 22 枚）。顔のテクスチャの画素を色で強膜・細部・虹彩に分け（`IsPixelForLayer`）、強膜はそのまま、細部は `0xFF808080`、虹彩は目の色を掛けて重ねます。オッドアイなら、見える画素の左端と右端の真ん中で分け、画像の右側（左目）に左目の色を掛けます。
+   - 目の色（`GetEyeColor`）: `EyeColor`（オッドアイの左目は `EyeColorLeft`）が `0xFFFFFFFF` 以外ならその色、アルビノは `0xFFE8A0A0`、それ以外は遺伝子 `Face`（オッドアイの左目は +0.43）の小数部で青 → 緑 → ヘーゼル → 茶の間の色。最後に遺伝子 `EyeBrightness` で明るさを変えます（0.5 でそのまま）。
+   - 服: `Clothes`（空なら描かない）。
+   - 髪: 髪の色（`GetHairColor`。虹色の特性 → 染めた色 → カラーマップ）を掛けて、髪の層を back → base → bangs → front → extra の順に重ねます。層がどれも空なら `Hair` の1枚。層のテクスチャに `_overlay.png` があれば、色を掛けずに重ねます。
+4. **テクスチャの取得元**（`SkinTextureSource.GetTexture`）。`<名前空間>:<パス>` の名前空間で切り替えます。
    - `mca`: リソースパックにあればリソースパック、なければ MCA の jar の `assets/mca/<パス>`。
    - `immersive_library`: `<gameDirectory>/immersive_library/<パス>.png`（Immersive Library からダウンロードされた服・髪）。
    - その他: リソースパックから取得します。
-4. **出力**
+5. **出力**
    - `OutputSkin(data, path, uuidOnly = true)`: `<UUID>.png`（`uuidOnly = false` なら `region_<X>_<Z>_<UUID>.png`）を書き出します。
    - `GenerateFaceThumb(data, size = 32)`: 頭部と頭部の外装レイヤーを重ね、最近傍補間で拡大した `BitmapSource` を返します。
 

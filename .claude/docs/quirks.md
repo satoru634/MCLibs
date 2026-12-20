@@ -19,7 +19,7 @@
   - インベントリは `Inventory`（`ItemStackInfo`）に入れ、基底クラスの `ItemInfo`（`InventoryItem`）は空のままにします。
   - 村（`VillageInfo`）は形式を判定せずに読みます。キーは新旧でほとんど変わらず、違いは A・B 形式にだけある `unspentHearts` です。総好感度（`GetReputation`）は、キーがあれば足すことで形式ごとの計算（A・B：`reputation` の合計＋`unspentHearts`、C：`reputation` の合計）になります。ゲーム内の表示と一致するかは未確認です。村の `reputation` は MCA が村人の好感度を約 60 秒ごとにしか写さないため古いことがあり、利用側で最新の値を出すには `GetTotalHearts`（住民の好感度の合計＋`unspentHearts`）を使います（MCACivilRegistryTool の村ページはこちら）。村 ID は 0 から始まるので、`id` が無いときは -1（`VillageInfo.NoVillageId`）にします。`type` が無い建物は `building`（MCA の既定の種類）として数えます。`buildings` の要素は compound だけを建物とします。建物が無い村は範囲が決まらないので `HasRange` を false にし、範囲による村の検索・村人の選択から外します（座標は (0, 0, 0)。CSV では `has_range` の列で見分けます）。合計は MCA と同じく int で足し、あふれたときは折り返します。村人の住んでいる村は 2 か所から求めます。`MCAVillagerInfo.VillageId`（CSV の `village_id`）は村人自身の `HomeVillage` の値です。`ResidenceVillageName`（CSV の `residence_village_name`）と村ごとの住民の選択（`SelectVillagers`）は、村の住民リスト（`residentNames`）を使います。セーブデータの中で両者が食い違えば、出力も食い違います（テストワールドの 97 人はすべて一致）。
   - 新しい形式の変換規則は MCA 7.7.3 のソースの移植です。MCA が形式を変えたら（`MCADataVersion` が 2 以上）、変換は行わずに C 形式として読み、読めない項目は既定値になります。
-  - 遺伝子の既定値は 0.5 です。遺伝子を持たない `MCAVillagerInfo` を手で作ると、素体は 2 番・顔は 11 番を探します（テストでスキンを作るときは遺伝子を 0 にそろえています）。
+  - 遺伝子の既定値は 0.5 です。遺伝子を持たない `MCAVillagerInfo` を手で作ると、素体は 2 番・顔は 11 番（古い方式）を探します（テストでスキンを作るときは遺伝子を 0 にそろえています）。
 - 乗り物に乗った村人は `minecraft:boat` の `Passengers` だけを見ています（1.21.2 以降の木材別のボート ID や、他の乗り物は対象外）。
 - 職業は `MCAVillagerInfo.ProfessionId`（職業 ID）で持ち、`Profession`（表示名）は `MCAStrings.GetProfessionName` で表示言語に合わせて毎回求めます（未登録の ID は「未知の職業」）。`Profession` は JSON に保存しません（`[JsonIgnore]`）が、CSV には出力します。人口・衛兵の集計は職業 ID で判定します。職業を足すときは、`Strings.resx` と `Strings.en.resx` の両方に `Profession_<職業 ID>` を足してください。
 - MCALib の表示文言の言語は `MCAStrings.Culture`（静的プロパティ）で決まり、未指定（null）なら日本語です。OS やスレッドの UI カルチャには従いません。村人情報の生成は別スレッドで動くため、スレッドのカルチャではなく静的プロパティにしています。利用側ツールは表示言語を変えたときにこのプロパティも設定してください。
@@ -29,7 +29,14 @@
 - アルビノ・オッドアイは項目として持たず、特性（`TraitIds` の `mca:albinism`・`mca:heterochromia`）から求めます（`IsAlbino`・`IsHeterochromia`）。アルビノの村人は、スキン生成でカラーマップの参照位置を 0.1 倍（`VillagerSkinGenerator.AlbinismColormapFactor`。`LegacySkinComposer.AlbinismColormapFactor` と同じ値）にして色を薄くしています。CSV の `albinism` 列には以前と同じく 0.1 / 1 を出力します。
 - A 形式の髪の色（float 3つ）は、読み込み時に MCA と同じ規則で `HairColor`（ARGB）に変換します（0〜1 を 255 倍して四捨五入）。以前のスキン生成は切り捨てだったため、染めた髪の色が 1 ずれることがあります。CSV の `hair_color_*` 列は `HairColor` を 0〜1 に戻した値です。
 - `VillagerSkinGenerator` は MCA の jar を言語 `ja-jp` 固定で開きます。
-- スキンの組み立て方式は、村人のデータの形式ではなく MCA の jar のバージョンで選びます（テクスチャは jar の中のものを使うため）。7.6.28-beta.1 以降の jar ではスキンを生成できず（`CanGenerateSkin` が false）、出力は `NotSupportedException`、顔のサムネイルは透明な画像になります。`mods.toml` の `version` が読めない jar は、古い jar と同じ方式で作ります。
+- スキンの組み立て方式は、村人のデータの形式ではなく MCA の jar のバージョンで選びます（テクスチャは jar の中のものを使うため）。7.6.28-beta.1 以降の jar は `LayeredSkinComposer`、それより前は `LegacySkinComposer` です。`mods.toml` の `version` が読めない jar は、古い jar と同じ方式で作ります。
+- 新しい方式（`LayeredSkinComposer`）の癖（どれも MCA 7.7.3 の `SkinExporter` に合わせたもの）:
+  - 顔の一覧には目を閉じた顔（`blink.png`）も入っているため、遺伝子 `Face` が 11/12 以上の村人は目を閉じた顔になります（ゲームの中でも同じ）。
+  - 顔の一覧は jar の `assets/mca/eyes/normal.json` だけから読みます（リソースパックの一覧は見ない）。
+  - 時間で色が変わる特性（虹色の髪 `mca:rainbow`・虹色の目 `mca:rainbow_eyes`）は、時刻 0・エンティティ ID 0 の時点の色（白い羊毛の色。オッドアイの左目は薄灰色の羊毛の色）にします。
+  - ゾンビ化の途中の村人の肌を緑がかった色にする処理（感染の進み具合）は行いません。
+  - 髪の層が無い村人（7.7.x で読み込まれていない A 形式の村人など）は `Hair` の1枚を描きます。ゲームの中では、読み込んだときに `Hair` から髪型（層）に移行するので、見た目が変わることがあります。
+  - 顔のテクスチャに見える画素が無いときは、顔を描きません（MCA ではスキンの書き出しが失敗する）。
 - 表示名（`McaNameResolver`・`JarLoader.GetTranslation`）は、Minecraft と同じく選んだ言語に無いキーを `en_us` で引きます。`JarLoader` は一度読んだ言語の表を覚えておくので、jar を差し替えたときは `JarLoader`（`McaNameResolver`）を作り直してください。言語コードは `ja-JP` のような形でも `ja_jp` に直して引きます。`JarLoader` のコンストラクタは `mods.toml` を解析する（`GetNameSpace`）ので、壊れた jar では例外になります。`ModCollector.GetModVersion`・`McaNameResolver` はこれを捕まえて「バージョンなし」「jar なし」にします。`McaNameResolver(gameDirectory)` は、mods フォルダに壊れた jar が1つでもあると（`ModCollector` が例外になるため）MCA の jar も見つからない扱いになり、名前は ID のまま表示されます。言語ファイルの JSON が壊れているときは、そのファイルが無いものとして扱います（1つのファイルの中で重なったキーは後の値）。
 - 性格の名前を引く順番は、jar が `7.7.0-beta.1`（`McaModVersion.V1DataFormat`。C 形式の最初の版）以降かで切り替えます（設計書の「7.7.0」は、SemVer では 7.7.0 のベータ版を含まないため、ベータ版も新しい順にしています）。jar のバージョンが読めないときは古い jar と同じ順にします。7.6.12 の jar の言語ファイルには `personality.upbeat` などの新しい名前が無いので、C 形式の村人の性格（`mca:upbeat` など）は ID のまま表示されます。
 - 気分の段階は MCA 7.6.12 の jar の `MoodGroup.getLevel` を逆アセンブルして確かめました（`(気分 + 15) × 段階の数 ÷ 30` を 0〜6 に丸める）。気分 12 は「大喜び」（段階 6）です。

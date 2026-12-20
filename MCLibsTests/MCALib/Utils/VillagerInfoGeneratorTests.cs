@@ -4,6 +4,7 @@ using MCALib.Utils;
 using MCLibsTests.Helpers;
 using MCToolsCommonLib.BaseData;
 using MCToolsCommonLib.Common;
+using OpenCvSharp;
 
 namespace MCLibsTests.MCALib.Utils
 {
@@ -1306,7 +1307,7 @@ namespace MCLibsTests.MCALib.Utils
             Assert.False(Directory.Exists(Path.Combine(outputPath, "Same_1")));
         }
 
-        // ── スキンを生成できない jar ──────────────────────────────────────────
+        // ── 新しいスキンの jar ────────────────────────────────────────────────
 
         /// <summary>
         /// テスト用のワールドの MCA の jar を、指定したバージョンの jar に置き換えて、全エンティティ情報を生成する。
@@ -1321,36 +1322,24 @@ namespace MCLibsTests.MCALib.Utils
             return generator;
         }
 
-        [Theory]
-        [InlineData("7.6.12+1.20.1", true)]
-        [InlineData("7.7.3+1.20.1", false)]
-        public async Task CanGenerateSkin_DependsOnModVersion(string modVersion, bool expected)
-        {
-            using var generator = await CreateGeneratedWithModVersionAsync(modVersion);
-
-            Assert.Equal(expected, generator.CanGenerateSkin);
-        }
-
         [Fact]
-        public void CanGenerateSkin_NotInitialized_IsTrue()
+        public async Task OutputSkinForVillage_NewSkinVersion_WritesSkins()
         {
-            using var generator = new VillagerInfoGenerator();
-
-            Assert.True(generator.CanGenerateSkin);
-        }
-
-        [Fact]
-        public async Task OutputSkinForVillage_NewSkinVersion_ThrowsWithoutCreatingFolder()
-        {
-            // スキンを生成できない jar でも、村人の読み込みと一覧の表示はできる。スキンの出力だけが失敗する
+            // 7.6.28-beta.1 以降の jar でも、村人の読み込み・顔のサムネイル・スキンの出力ができる
             using var generator = await CreateGeneratedWithModVersionAsync("7.7.3+1.20.1");
             string outputPath = _temp.Combine("skins");
             Assert.Equal(3, generator.VillagerList.Count);
 
-            Assert.Throws<NotSupportedException>(() => generator.OutputSkinForVillage(outputPath, generator.VillageList[0]));
-            Assert.Throws<NotSupportedException>(() => generator.OutputSkin(outputPath, "Alpha"));
+            generator.OutputSkinForVillage(outputPath, generator.VillageList[0]);
 
-            Assert.False(Directory.Exists(outputPath));
+            string[] skins = Directory.GetFiles(Path.Combine(outputPath, generator.GetOutputFolderName(generator.VillageList[0]), "skins"));
+            Assert.NotEmpty(skins);
+            foreach (string skin in skins)
+            {
+                using var img = Cv2.ImRead(skin, ImreadModes.Unchanged);
+                Assert.Equal(TestMCA.SkinSize, img.Width);
+            }
+
             Assert.NotNull(generator.GenerateFaceThumb(generator.VillagerList[0]));
         }
 

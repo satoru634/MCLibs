@@ -68,6 +68,11 @@ namespace MCALib.Data
         public const string GenePheomelanin = "Pheomelanin";
 
         /// <summary>
+        /// 遺伝子の名前：目の明るさ（7.6.28-beta.1 以降のスキンの目の色。0.5 でそのまま）
+        /// </summary>
+        public const string GeneEyeBrightness = "EyeBrightness";
+
+        /// <summary>
         /// 服のテクスチャ（Clothes）
         /// </summary>
         public string Clothes { get; set; }

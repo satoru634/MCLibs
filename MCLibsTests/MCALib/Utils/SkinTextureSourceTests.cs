@@ -117,6 +117,96 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal(new Vec4b(255, 0, 0, 255), img.GetIndexer()[0, 0]);
         }
 
+        // ── Exists・TryGetTexture ─────────────────────────────────────────────
+
+        [Fact]
+        public void Exists_LooksAtSamePlacesAsGetTexture()
+        {
+            Directory.CreateDirectory(Path.Combine(GameDirectory, "resourcepacks"));
+            CreateResourcePackPng("examplemod/skins/hair/blue.png", Blue);
+            string immersive = Path.Combine(GameDirectory, "immersive_library", "42.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(immersive)!);
+            File.WriteAllBytes(immersive, TestZip.EncodePng(Red));
+            using var textures = CreateTextures();
+
+            Assert.True(textures.Exists(TestMCA.HairTexture));
+            Assert.False(textures.Exists("mca:skins/hair/missing.png"));
+            Assert.True(textures.Exists("examplemod:skins/hair/blue.png"));
+            Assert.False(textures.Exists("examplemod:skins/hair/missing.png"));
+            Assert.True(textures.Exists("immersive_library:42"));
+            Assert.False(textures.Exists("immersive_library:43"));
+        }
+
+        [Fact]
+        public void Exists_Default_IsFalse()
+        {
+            using var textures = new SkinTextureSource();
+
+            Assert.False(textures.Exists(TestMCA.HairTexture));
+        }
+
+        [Fact]
+        public void TryGetTexture_Exists_ReturnsTexture()
+        {
+            using var textures = CreateTextures(zip => zip.AddPng("assets/mca/skins/hair/red.png", Red));
+            using var tracker = new ResourcesTracker();
+
+            Mat<Vec4b>? img = textures.TryGetTexture(tracker, "mca:skins/hair/red.png");
+
+            Assert.NotNull(img);
+            Assert.Equal(new Vec4b(0, 0, 255, 255), img.GetIndexer()[0, 0]);
+        }
+
+        [Theory]
+        [InlineData("mca:skins/hair/missing.png")]
+        [InlineData("examplemod:skins/hair/missing.png")]   // GetTexture では例外になる
+        [InlineData("immersive_library:43")]
+        public void TryGetTexture_Missing_ReturnsNull(string id)
+        {
+            using var textures = CreateTextures();
+            using var tracker = new ResourcesTracker();
+
+            Assert.Null(textures.TryGetTexture(tracker, id));
+        }
+
+        // ── ReadFaceTextures ──────────────────────────────────────────────────
+
+        [Theory]
+        [InlineData("""{"replace": false, "textures": ["mca:skins/face/normal/1.png", 3, "mca:skins/face/normal/0.png"]}""")]
+        [InlineData("""["mca:skins/face/normal/1.png", {"id": "x"}, "mca:skins/face/normal/0.png"]""")]
+        public void ReadFaceTextures_ReadsStringsInFileOrder(string json)
+        {
+            using var textures = CreateTextures(zip => zip.AddText("assets/mca/eyes/normal.json", json));
+
+            Assert.Equal(new[] { "mca:skins/face/normal/1.png", "mca:skins/face/normal/0.png" }, textures.ReadFaceTextures("normal"));
+        }
+
+        [Theory]
+        [InlineData(null)]                         // 7.6.12 などの jar には無い
+        [InlineData("{ broken")]
+        [InlineData("""{"textures": "mca:skins/face/normal/0.png"}""")]
+        [InlineData("""{"faces": []}""")]
+        public void ReadFaceTextures_MissingOrInvalid_ReturnsEmpty(string? json)
+        {
+            using var textures = CreateTextures(zip =>
+            {
+                if (json != null)
+                {
+                    zip.AddText("assets/mca/eyes/normal.json", json);
+                }
+            });
+
+            Assert.Empty(textures.ReadFaceTextures("normal"));
+        }
+
+        [Fact]
+        public void ReadFaceTextures_Default_ReturnsEmpty()
+        {
+            using var textures = new SkinTextureSource();
+
+            Assert.Empty(textures.ReadFaceTextures("normal"));
+        }
+
         [Fact]
         public void Dispose_Twice_DoesNotThrow()
         {

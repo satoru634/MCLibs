@@ -55,6 +55,16 @@ namespace MCALib.Data
         public const string HeterochromiaTraitId = "mca:heterochromia";
 
         /// <summary>
+        /// 特性の ID：虹色の髪（C 形式。A・B 形式の RAINBOW）
+        /// </summary>
+        public const string RainbowTraitId = "mca:rainbow";
+
+        /// <summary>
+        /// 特性の ID：虹色の目（C 形式。7.6.28-beta.1 以降の特性）
+        /// </summary>
+        public const string RainbowEyesTraitId = "mca:rainbow_eyes";
+
+        /// <summary>
         /// 性格の ID の既定値（未設定）
         /// </summary>
         public const string UnassignedPersonalityId = "mca:unassigned";
