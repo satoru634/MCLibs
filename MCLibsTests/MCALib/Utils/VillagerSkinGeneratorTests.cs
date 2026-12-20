@@ -106,31 +106,27 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
-        public void Constructor_Default_CanGenerateSkinWithoutVersion()
+        public void Constructor_Default_HasNoVersion()
         {
             using var generator = new VillagerSkinGenerator();
 
             Assert.Null(generator.ModVersion);
-            Assert.True(generator.CanGenerateSkin);
         }
 
-        // ── ModVersion・CanGenerateSkin ───────────────────────────────────────
+        // ── ModVersion ────────────────────────────────────────────────────────
 
         [Theory]
-        [InlineData(null, null, true)]                                          // バージョンが分からない jar は古い jar と同じに扱う
-        [InlineData("7.6.12+1.20.1", "7.6.12+1.20.1", true)]
-        [InlineData("7.6.27+1.20.1", "7.6.27+1.20.1", true)]
-        [InlineData("7.6.28-beta.1+1.20.1", "7.6.28-beta.1+1.20.1", false)]   // 顔と髪の構成が変わった版から
-        [InlineData("7.7.3+1.20.1", "7.7.3+1.20.1", false)]
-        [InlineData("${file.jarVersion}", null, true)]                          // 置き換え前の値（MANIFEST.MF も無い）
-        public void Constructor_ModVersion_DecidesCanGenerateSkin(string? modVersion, string? expectedVersion, bool expected)
+        [InlineData(null, null)]
+        [InlineData("7.6.12+1.20.1", "7.6.12+1.20.1")]
+        [InlineData("7.7.3+1.20.1", "7.7.3+1.20.1")]
+        [InlineData("${file.jarVersion}", null)]    // 置き換え前の値（MANIFEST.MF も無い）
+        public void Constructor_ModVersion_IsReadFromJar(string? modVersion, string? expectedVersion)
         {
             TestMCA.CreateModJar(GameDirectory, modVersion: modVersion);
 
             using var generator = new VillagerSkinGenerator(GameDirectory);
 
             Assert.Equal(expectedVersion, generator.ModVersion?.Text);
-            Assert.Equal(expected, generator.CanGenerateSkin);
         }
 
         // ── CreateComposer・UsesLayeredSkin ───────────────────────────────────
@@ -157,12 +153,12 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
-        public void CreateComposer_LayeredSkinVersion_ReturnsNull()
+        public void CreateComposer_LayeredSkinVersion_ReturnsLayeredComposer()
         {
-            // 7.6.28-beta.1 以降の方式（LayeredSkinComposer）はまだ無い
             using var textures = new SkinTextureSource();
 
-            Assert.Null(VillagerSkinGenerator.CreateComposer(McaModVersion.LayeredSkin, textures));
+            Assert.IsType<LayeredSkinComposer>(VillagerSkinGenerator.CreateComposer(McaModVersion.LayeredSkin, textures));
+            Assert.IsType<LayeredSkinComposer>(VillagerSkinGenerator.CreateComposer(McaModVersion.Parse("7.7.3+1.20.1"), textures));
         }
 
         // ── GenerateSkinFileName ──────────────────────────────────────────────
@@ -290,37 +286,29 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Theory]
-        [InlineData(null, "このバージョンの MCA Reborn（7.7.3+1.20.1）のスキンは、まだ生成できません。")]
-        [InlineData("en", "Skins cannot be generated yet for this version of MCA Reborn (7.7.3+1.20.1).")]
-        public void GenerateSkin_NewSkinVersion_ThrowsNotSupportedInCulture(string? culture, string expected)
+        [InlineData("7.6.27+1.20.1", 0, 0, 255)]          // 古い方式：髪 → 服の順なので、服（赤）が上
+        [InlineData("7.6.28-beta.1+1.20.1", 255, 255, 255)] // 新しい方式：服 → 髪の順なので、髪（白）が上
+        public void GenerateSkin_ModVersion_SelectsComposer(string modVersion, byte b, byte g, byte r)
         {
-            TestMCA.CreateModJar(GameDirectory, modVersion: "7.7.3+1.20.1");
+            TestMCA.CreateModJar(GameDirectory, modVersion: modVersion,
+                addEntries: zip => zip.AddPng("assets/mca/skins/clothing/red.png", new Scalar(0, 0, 255, 255), TestMCA.SkinSize));
             using var generator = new VillagerSkinGenerator(GameDirectory);
-            using var scope = new MCAStringsCultureScope(culture);
+            var villager = CreateVillager();
+            villager.Appearance.Clothes = "mca:skins/clothing/red.png";
 
-            var ex = Assert.Throws<NotSupportedException>(() => generator.GenerateSkin(CreateVillager()));
+            using var skin = generator.GenerateSkin(villager);
 
-            Assert.Equal(expected, ex.Message);
+            Assert.Equal(new Vec4b(b, g, r, 255), skin.GetIndexer()[0, 0]);
         }
 
         // ── OutputSkin ────────────────────────────────────────────────────────
 
-        [Fact]
-        public void OutputSkin_NewSkinVersion_ThrowsAndWritesNothing()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("7.7.3+1.20.1")]
+        public void OutputSkin_WritesPng(string? modVersion)
         {
-            TestMCA.CreateModJar(GameDirectory, modVersion: "7.6.28-beta.1+1.20.1");
-            using var generator = new VillagerSkinGenerator(GameDirectory);
-            string outputPath = _temp.CreateDirectory("out");
-
-            Assert.Throws<NotSupportedException>(() => generator.OutputSkin(CreateVillager(), outputPath));
-
-            Assert.Empty(Directory.GetFiles(outputPath));
-        }
-
-        [Fact]
-        public void OutputSkin_WritesPng()
-        {
-            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateModJar(GameDirectory, modVersion: modVersion);
             using var generator = new VillagerSkinGenerator(GameDirectory);
             string outputPath = _temp.CreateDirectory("out");
 
@@ -342,22 +330,6 @@ namespace MCLibsTests.MCALib.Utils
 
             Assert.Equal(16, thumb.PixelWidth);
             Assert.Equal(16, thumb.PixelHeight);
-        }
-
-        [Fact]
-        public void GenerateFaceThumb_NewSkinVersion_ReturnsTransparentImage()
-        {
-            // スキンを生成できなくても、村人の一覧は出せるよう例外にしない
-            TestMCA.CreateModJar(GameDirectory, modVersion: "7.7.3+1.20.1");
-            using var generator = new VillagerSkinGenerator(GameDirectory);
-
-            var thumb = generator.GenerateFaceThumb(CreateVillager(), 16);
-
-            Assert.Equal(16, thumb.PixelWidth);
-            Assert.Equal(16, thumb.PixelHeight);
-            byte[] pixels = new byte[16 * 16 * 4];
-            thumb.CopyPixels(pixels, 16 * 4, 0);
-            Assert.All(pixels, b => Assert.Equal(0, b));
         }
 
         [Fact]
