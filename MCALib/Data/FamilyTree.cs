@@ -10,7 +10,7 @@ namespace MCALib.Data
     /// <remarks>
     /// 家系図の形式は MCA 7.6.12 と 7.7.x で同じ（docs は MCACivilRegistryTool の save-data-format.md の 8.1）。
     /// 関係の相手が家系図に無いときは、MCA の家系図の画面と同じく、その相手を除く。
-    /// 作った後は変わらないので、ほかのスレッドから読んでもよい。
+    /// 作った後は変わらないので、ほかのスレッドから読んでもよい（世代は初めて求めたときに覚えておくが、求める処理は1回だけ行う）。
     /// </remarks>
     public sealed class FamilyTree
     {
@@ -28,6 +28,11 @@ namespace MCALib.Data
         /// UUID → 家系図の1人分
         /// </summary>
         private readonly Dictionary<string, FamilyTreeMember> _members;
+
+        /// <summary>
+        /// UUID → 世代（初めて使うときにまとめて求める）
+        /// </summary>
+        private readonly Lazy<Dictionary<string, int>> _generations;
 
         /// <summary>
         /// 人数
@@ -53,6 +58,8 @@ namespace MCALib.Data
                     _members.TryAdd(member.Uuid, member);
                 }
             }
+
+            _generations = new Lazy<Dictionary<string, int>>(ComputeGenerations, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         /// <summary>
@@ -213,6 +220,117 @@ namespace MCALib.Data
                 .Where(grandchild => grandchild.Uuid != self.Uuid)
                 .DistinctBy(grandchild => grandchild.Uuid)
                 .ToList();
+        }
+
+        /// <summary>
+        /// MCA が村人を生み出したときに作った架空の親かを判定する。
+        /// </summary>
+        /// <remarks>
+        /// 次のすべてに当てはまる人を架空の親とする：死亡している、プレイヤーではない、親が家系図にいない、配偶者がいない、子どもが1人だけ。
+        /// テストワールドと 5 万人規模のワールドの家系図では、条件に当てはまる人はすべて、もう一方の親も条件に当てはまる「子ども1人だけの2人の故人」だった。
+        /// 配偶者の条件は、夫婦だった実在の故人（古いデータで、架空の親を持たずに湧いた村人など）を取り違えないために入れている。
+        /// </remarks>
+        /// <param name="member">判定する人</param>
+        /// <returns>架空の親なら true</returns>
+        public bool IsGeneratedParent(FamilyTreeMember member)
+        {
+            return member.IsDeceased
+                && !member.IsPlayer
+                && (FindOther(member, member.FatherUuid) == null)
+                && (FindOther(member, member.MotherUuid) == null)
+                && (member.SpouseUuid.Length == 0)
+                && (member.ChildUuids.Count == 1);
+        }
+
+        /// <summary>
+        /// 世代を取得する。
+        /// </summary>
+        /// <remarks>
+        /// <para>数える親（家系図にいて、架空の親ではない父・母。故人も含む）がいなければ第1世代、いれば親の世代の大きいほう＋1。
+        /// プレイヤーも、親がいなければ第1世代になる。</para>
+        /// <para>全員の世代は、初めて呼ばれたときにまとめて求めて覚えておく（ほかのスレッドから同時に呼んでもよい）。
+        /// 親子が輪になっている壊れた家系図では、輪を閉じる親を数えない。</para>
+        /// </remarks>
+        /// <param name="uuid">本人の UUID</param>
+        /// <returns>世代（1 以上。家系図にいないときは null）</returns>
+        public int? GetGeneration(string? uuid)
+        {
+            FamilyTreeMember? self = Find(uuid);
+            return self == null ? null : _generations.Value[self.Uuid];
+        }
+
+        /// <summary>
+        /// 全員の世代を求める。
+        /// </summary>
+        /// <remarks>
+        /// 深い家系でもスタックが溢れないように、再帰ではなく自前のスタックで親をたどる。
+        /// 親を先に求め、親の世代がそろってから本人の世代を決める。たどっている途中の人に着いたら（輪になっているとき）、その親は数えない。
+        /// </remarks>
+        /// <returns>UUID → 世代</returns>
+        private Dictionary<string, int> ComputeGenerations()
+        {
+            Dictionary<string, int> generations = new Dictionary<string, int>(_members.Count);
+            HashSet<string> visiting = new HashSet<string>();
+            Stack<(FamilyTreeMember Member, bool ParentsDone)> stack = new Stack<(FamilyTreeMember, bool)>();
+
+            foreach (FamilyTreeMember root in _members.Values)
+            {
+                stack.Push((root, false));
+                while (stack.Count > 0)
+                {
+                    (FamilyTreeMember member, bool parentsDone) = stack.Pop();
+                    if (parentsDone)
+                    {
+                        // 親の世代がそろったので、本人の世代を決める（たどっている途中の親は、輪を閉じる親なので数えない）
+                        int generation = 1;
+                        foreach (FamilyTreeMember parent in GetCountedParents(member))
+                        {
+                            if (generations.TryGetValue(parent.Uuid, out int parentGeneration))
+                            {
+                                generation = Math.Max(generation, parentGeneration + 1);
+                            }
+                        }
+
+                        generations[member.Uuid] = generation;
+                        visiting.Remove(member.Uuid);
+                        continue;
+                    }
+
+                    if (generations.ContainsKey(member.Uuid) || !visiting.Add(member.Uuid))
+                    {
+                        // 求め済み、またはたどっている途中（後で本人の世代を決めるときに扱う）
+                        continue;
+                    }
+
+                    stack.Push((member, true));
+                    foreach (FamilyTreeMember parent in GetCountedParents(member))
+                    {
+                        if (!generations.ContainsKey(parent.Uuid) && !visiting.Contains(parent.Uuid))
+                        {
+                            stack.Push((parent, false));
+                        }
+                    }
+                }
+            }
+
+            return generations;
+        }
+
+        /// <summary>
+        /// 世代を数えるときの親（家系図にいて、架空の親ではない父・母）を取得する。
+        /// </summary>
+        /// <param name="member">本人</param>
+        /// <returns>数える親（0〜2人）</returns>
+        private IEnumerable<FamilyTreeMember> GetCountedParents(FamilyTreeMember member)
+        {
+            foreach (string parentUuid in new[] { member.FatherUuid, member.MotherUuid })
+            {
+                FamilyTreeMember? parent = FindOther(member, parentUuid);
+                if ((parent != null) && !IsGeneratedParent(parent))
+                {
+                    yield return parent;
+                }
+            }
         }
 
         /// <summary>

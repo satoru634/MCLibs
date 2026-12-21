@@ -252,5 +252,249 @@ namespace MCLibsTests.MCALib.Data
             Assert.Empty(tree.GetSiblings("a"));
             Assert.Empty(tree.GetGrandchildren("a"));
         }
+
+        // ── 架空の親・世代 ───────────────────────────────────────────────────
+
+        /// <summary>
+        /// 家系図の1人分を作る（テストで使う項目だけを指定する）。
+        /// </summary>
+        private static FamilyTreeMember Member(string uuid, string father = "", string mother = "", bool isDeceased = false,
+            bool isPlayer = false, string spouse = "", params string[] children)
+        {
+            McaRelationshipState state = spouse.Length > 0 ? McaRelationshipState.MarriedToVillager : McaRelationshipState.Single;
+            return new FamilyTreeMember(uuid, uuid, 1, isPlayer, isDeceased, father, mother, spouse, state, children);
+        }
+
+        /// <summary>
+        /// MCA が村人を生み出したときに作る架空の親（死亡・親なし・配偶者なし・子ども1人）を作る。
+        /// </summary>
+        private static FamilyTreeMember GeneratedParent(string uuid, string child) => Member(uuid, isDeceased: true, children: [child]);
+
+        [Fact]
+        public void IsGeneratedParent_MatchesMcaGeneratedParent()
+        {
+            var tree = new FamilyTree([GeneratedParent("f", "c"), GeneratedParent("m", "c"), Member("c", "f", "m")]);
+
+            Assert.True(tree.IsGeneratedParent(tree.Find("f")!));
+            Assert.True(tree.IsGeneratedParent(tree.Find("m")!));
+            Assert.False(tree.IsGeneratedParent(tree.Find("c")!));
+        }
+
+        [Fact]
+        public void IsGeneratedParent_ParentsNotInTree_IsTreatedAsNoParents()
+        {
+            // 親の UUID があっても、家系図で見つからなければ「親なし」とする
+            var tree = new FamilyTree([Member("f", "missing-father", "missing-mother", isDeceased: true, children: ["c"]), Member("c", "f")]);
+
+            Assert.True(tree.IsGeneratedParent(tree.Find("f")!));
+        }
+
+        [Theory]
+        [InlineData("alive")]
+        [InlineData("player")]
+        [InlineData("hasParent")]
+        [InlineData("hasSpouse")]
+        [InlineData("noChildren")]
+        [InlineData("twoChildren")]
+        public void IsGeneratedParent_AnyConditionNotMet_ReturnsFalse(string broken)
+        {
+            FamilyTreeMember target = broken switch
+            {
+                "alive" => Member("t", children: ["c"]),
+                "player" => Member("t", isDeceased: true, isPlayer: true, children: ["c"]),
+                "hasParent" => Member("t", "g", isDeceased: true, children: ["c"]),
+                "hasSpouse" => Member("t", isDeceased: true, spouse: "s", children: ["c"]),
+                "noChildren" => Member("t", isDeceased: true),
+                "twoChildren" => Member("t", isDeceased: true, children: ["c", "c2"]),
+                _ => throw new ArgumentException(broken),
+            };
+            var tree = new FamilyTree([target, Member("g", children: ["t"]), Member("s", spouse: "t"), Member("c", "t"), Member("c2", "t")]);
+
+            Assert.False(tree.IsGeneratedParent(tree.Find("t")!));
+        }
+
+        [Fact]
+        public void GetGeneration_CountsFromAncestors()
+        {
+            // 祖父母は故人だが夫婦なので架空の親ではなく、第1世代として数える
+            FamilyTree tree = CreateTree();
+
+            Assert.Equal(1, tree.GetGeneration(Id(GrandfatherUUID)));
+            Assert.Equal(1, tree.GetGeneration(Id(GrandmotherUUID)));
+            Assert.Equal(2, tree.GetGeneration(Id(FatherUUID)));
+            Assert.Equal(1, tree.GetGeneration(Id(MotherUUID)));
+            Assert.Equal(3, tree.GetGeneration(Id(SelfUUID)));
+            Assert.Equal(3, tree.GetGeneration(Id(BrotherUUID)));
+            Assert.Equal(3, tree.GetGeneration(Id(HalfSisterUUID)));
+            Assert.Equal(1, tree.GetGeneration(Id(SpouseUUID)));
+            Assert.Equal(4, tree.GetGeneration(Id(SonUUID)));
+            Assert.Equal(4, tree.GetGeneration(Id(DaughterUUID)));
+            Assert.Equal(5, tree.GetGeneration(Id(GrandsonUUID)));
+        }
+
+        [Fact]
+        public void GetGeneration_LoadedFromFile_SameAsFromNbt()
+        {
+            TestMCA.CreateFamilyTreeDat(_temp.Path, CreateFamilyNbt());
+
+            FamilyTree tree = FamilyTree.Load(Path.Combine(_temp.Path, "data", FamilyTree.FileName));
+
+            Assert.Equal(5, tree.GetGeneration(Id(GrandsonUUID)));
+            Assert.Equal(5, tree.GetGeneration(Id(GrandsonUUID).ToUpperInvariant()));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("unknown")]
+        public void GetGeneration_NotInTree_ReturnsNull(string? uuid)
+        {
+            Assert.Null(CreateTree().GetGeneration(uuid));
+            Assert.Null(FamilyTree.Empty.GetGeneration(uuid));
+        }
+
+        [Fact]
+        public void GetGeneration_GeneratedParents_AreNotCounted()
+        {
+            // 自然に湧いた村人（架空の両親がいる）は第1世代。その子は第2世代
+            var tree = new FamilyTree(
+            [
+                GeneratedParent("f", "c"),
+                GeneratedParent("m", "c"),
+                Member("c", "f", "m", spouse: "w", children: ["k"]),
+                Member("w", spouse: "c", children: ["k"]),
+                Member("k", "c", "w"),
+            ]);
+
+            Assert.Equal(1, tree.GetGeneration("c"));
+            Assert.Equal(2, tree.GetGeneration("k"));
+            Assert.Equal(1, tree.GetGeneration("f"));
+        }
+
+        [Fact]
+        public void GetGeneration_DeceasedRealParents_AreCounted()
+        {
+            // 親が故人でも、架空の親でなければ（子どもが2人いる、配偶者がいる）数える
+            var tree = new FamilyTree(
+            [
+                Member("p1", isDeceased: true, children: ["a", "b"]),
+                Member("a", "p1"),
+                Member("b", "p1"),
+                Member("p2", isDeceased: true, spouse: "x", children: ["c"]),
+                Member("x", spouse: "p2", children: ["c"]),
+                Member("c", "p2", "x"),
+            ]);
+
+            Assert.Equal(2, tree.GetGeneration("a"));
+            Assert.Equal(2, tree.GetGeneration("b"));
+            Assert.Equal(2, tree.GetGeneration("c"));
+        }
+
+        [Fact]
+        public void GetGeneration_OneRealParentAndOneGeneratedParent_UsesRealParent()
+        {
+            var tree = new FamilyTree(
+            [
+                Member("g", children: ["p"]),
+                Member("p", "g", children: ["c"]),
+                GeneratedParent("m", "c"),
+                Member("c", "p", "m"),
+            ]);
+
+            Assert.Equal(3, tree.GetGeneration("c"));
+        }
+
+        [Fact]
+        public void GetGeneration_Player_IsFirstGenerationAndChildIsSecond()
+        {
+            var tree = new FamilyTree(
+            [
+                Member("player", isPlayer: true, spouse: "v", children: ["c"]),
+                Member("v", "vf", "vm", spouse: "player", children: ["c"]),
+                GeneratedParent("vf", "v"),
+                GeneratedParent("vm", "v"),
+                Member("c", "player", "v"),
+            ]);
+
+            Assert.Equal(1, tree.GetGeneration("player"));
+            Assert.Equal(1, tree.GetGeneration("v"));
+            Assert.Equal(2, tree.GetGeneration("c"));
+        }
+
+        [Fact]
+        public void GetGeneration_ParentsOfDifferentGenerations_UsesLarger()
+        {
+            var tree = new FamilyTree(
+            [
+                Member("g", children: ["f"]),
+                Member("f", "g", children: ["c"]),
+                Member("m", children: ["c"]),
+                Member("c", "f", "m"),
+            ]);
+
+            Assert.Equal(3, tree.GetGeneration("c"));
+        }
+
+        [Fact]
+        public void GetGeneration_ParentNotInTree_IsNotCounted()
+        {
+            var tree = new FamilyTree([Member("c", "missing-father", "missing-mother")]);
+
+            Assert.Equal(1, tree.GetGeneration("c"));
+        }
+
+        [Fact]
+        public void GetGeneration_SelfReference_IsFirstGeneration()
+        {
+            var tree = new FamilyTree([Member("a", "a", "a")]);
+
+            Assert.Equal(1, tree.GetGeneration("a"));
+        }
+
+        [Fact]
+        public void GetGeneration_Cycle_DoesNotThrowAndStopsAtCycle()
+        {
+            // a の父が b、b の父が a という壊れた家系図。輪を閉じる親を数えないので、片方が第1世代、もう片方が第2世代
+            var tree = new FamilyTree([Member("a", "b", children: ["b"]), Member("b", "a", children: ["a"]), Member("c", "a")]);
+
+            int?[] generations = [tree.GetGeneration("a"), tree.GetGeneration("b")];
+
+            Assert.Equal(new int?[] { 1, 2 }, generations.Order().ToArray());
+            Assert.Equal(tree.GetGeneration("a") + 1, tree.GetGeneration("c"));
+        }
+
+        [Fact]
+        public void GetGeneration_DeepLineage_DoesNotOverflowStack()
+        {
+            // 再帰でたどるとスタックが溢れる深さ。親は生きているので架空の親にはならない
+            const int depth = 100_000;
+            List<FamilyTreeMember> members = new List<FamilyTreeMember>(depth);
+            for (int i = 0; i < depth; i++)
+            {
+                string father = i == 0 ? "" : $"p{i - 1}";
+                members.Add(Member($"p{i}", father, children: i == depth - 1 ? [] : [$"p{i + 1}"]));
+            }
+
+            // 子孫から先に並べ、いちばん深い人から求め始めるようにする
+            members.Reverse();
+            var tree = new FamilyTree(members);
+
+            Assert.Equal(depth, tree.GetGeneration($"p{depth - 1}"));
+            Assert.Equal(1, tree.GetGeneration("p0"));
+        }
+
+        [Fact]
+        public void GetGeneration_CalledFromManyThreads_ReturnsSameValues()
+        {
+            FamilyTree tree = CreateTree();
+            string[] uuids = tree.Members.Select(member => member.Uuid).ToArray();
+
+            int?[][] results = Enumerable.Range(0, 8)
+                .AsParallel()
+                .Select(_ => uuids.Select(tree.GetGeneration).ToArray())
+                .ToArray();
+
+            Assert.All(results, result => Assert.Equal(results[0], result));
+        }
     }
 }
