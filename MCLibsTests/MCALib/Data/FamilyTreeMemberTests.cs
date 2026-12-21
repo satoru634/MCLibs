@@ -128,6 +128,17 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(["bb"], member.ChildUuids);
         }
 
+        [Fact]
+        public void ChildUuids_CannotBeModified()
+        {
+            // 作った後は変わらない（List にキャストして書き換えられない）
+            var member = new FamilyTreeMember("a", "", 1, false, false, "", "", "", McaRelationshipState.Single, ["b"]);
+
+            Assert.IsNotType<List<string>>(member.ChildUuids);
+            Assert.True(((ICollection<string>)member.ChildUuids).IsReadOnly);
+            Assert.Throws<NotSupportedException>(() => ((IList<string>)member.ChildUuids)[0] = "c");
+        }
+
         [Theory]
         [InlineData(McaRelationshipState.Single, false)]
         [InlineData(McaRelationshipState.Promised, false)]

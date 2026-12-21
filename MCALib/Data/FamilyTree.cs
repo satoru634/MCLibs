@@ -59,20 +59,24 @@ namespace MCALib.Data
         /// 家系図のファイルを読む。
         /// </summary>
         /// <param name="path">MCA-FamilyTree.dat のパス</param>
-        /// <returns>家系図（ファイルが無いときは空の家系図）</returns>
+        /// <remarks>
+        /// ファイルが無いかどうかは、開いてみて決める（<see cref="File.Exists"/> はアクセスを拒否されたときも false を返すため、
+        /// 開けないファイルを「無い」と取り違えないようにする）。
+        /// </remarks>
+        /// <returns>家系図（ファイル・フォルダが無いときは空の家系図）</returns>
         /// <exception cref="InvalidDataException">NBT として読めないとき</exception>
-        /// <exception cref="IOException">ファイルを読めないとき</exception>
+        /// <exception cref="IOException">ファイルを読めないとき（ほかのプロセスが開いているなど）</exception>
+        /// <exception cref="UnauthorizedAccessException">アクセスを拒否されたとき（パスがフォルダのときも）</exception>
         public static FamilyTree Load(string path)
         {
-            if (!File.Exists(path))
-            {
-                return Empty;
-            }
-
             NbtFile nbt = new NbtFile();
             try
             {
                 nbt.LoadFromFile(path);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return Empty;
             }
             catch (Exception ex) when (ex is NbtFormatException or EndOfStreamException or InvalidCastException)
             {
