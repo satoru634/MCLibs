@@ -146,6 +146,131 @@ namespace MCLibsTests.MCALib.Utils
             Assert.ThrowsAny<Exception>(() => create());
         }
 
+        // ── 家系図 ────────────────────────────────────────────────────────────
+
+        [Fact]
+        public async Task StartGenerateInfoAll_ReadsFamilyTree()
+        {
+            CreateWorld();
+            TestMCA.CreateFamilyTreeDat(SavePath,
+                TestMCA.CreateFamilyTreeMemberNbt(ResidentUUID, "Resident", 1, spouse: WandererUUID, marriageState: 3),
+                TestMCA.CreateFamilyTreeMemberNbt(WandererUUID, "Wanderer", 2, spouse: ResidentUUID, marriageState: 3));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            Assert.Equal(0, generator.FamilyTree.Count);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(2, generator.FamilyTree.Count);
+            Assert.False(generator.IsFamilyTreeReadFailed);
+            Assert.Equal("Wanderer", generator.FamilyTree.GetSpouse(TestMCA.ToUUIDString(ResidentUUID))?.Name);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_NoFamilyTree_IsEmpty()
+        {
+            using VillagerInfoGenerator generator = await CreateGeneratedAsync();
+
+            Assert.Equal(0, generator.FamilyTree.Count);
+            Assert.False(generator.IsFamilyTreeReadFailed);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_BrokenFamilyTree_IsEmptyAndLoadsVillagers()
+        {
+            // 家系図が読めなくても、村・村人の読み込みは止めない
+            CreateWorld();
+            File.WriteAllBytes(Path.Combine(SavePath, "data", "MCA-FamilyTree.dat"), [0x1F, 0x8B, 0x08, 0x00]);
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(0, generator.FamilyTree.Count);
+            Assert.True(generator.IsFamilyTreeReadFailed);
+            Assert.Equal(3, generator.VillagerList.Count);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_FamilyTreeRemoved_IsEmptyOnReload()
+        {
+            // 読み直したときは、前の家系図を残さない
+            CreateWorld();
+            TestMCA.CreateFamilyTreeDat(SavePath, TestMCA.CreateFamilyTreeMemberNbt(ResidentUUID, "Resident"));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            File.Delete(Path.Combine(SavePath, "data", "MCA-FamilyTree.dat"));
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(0, generator.FamilyTree.Count);
+        }
+
+        // ── FindVillager / FindListingVillage ─────────────────────────────────
+
+        [Fact]
+        public async Task FindVillager_FindsByUuidIgnoringCase()
+        {
+            using VillagerInfoGenerator generator = await CreateGeneratedAsync();
+            string resident = TestMCA.ToUUIDString(ResidentUUID);
+
+            Assert.Same(generator.VillagerList.Single(v => v.UUID == resident), generator.FindVillager(resident));
+            Assert.Same(generator.FindVillager(resident), generator.FindVillager(resident.ToUpperInvariant()));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("00000063-0000-0063-0000-006300000063")]
+        public async Task FindVillager_Unknown_ReturnsNull(string? uuid)
+        {
+            using VillagerInfoGenerator generator = await CreateGeneratedAsync();
+
+            Assert.Null(generator.FindVillager(uuid));
+        }
+
+        [Fact]
+        public void FindVillager_BeforeLoad_ReturnsNull()
+        {
+            using var generator = new VillagerInfoGenerator();
+
+            Assert.Null(generator.FindVillager(TestMCA.ToUUIDString(ResidentUUID)));
+        }
+
+        [Fact]
+        public async Task FindListingVillage_ReturnsVillageOfVillagerList()
+        {
+            // 住民は住民リストの村、住民でない村人は範囲内の村。どちらでもなければ null（SelectVillagers と同じ）
+            using VillagerInfoGenerator generator = await CreateGeneratedAsync();
+            VillageInfo alpha = generator.VillageList.Single();
+
+            foreach (int[] uuid in new[] { ResidentUUID, WandererUUID, OutsiderUUID })
+            {
+                MCAVillagerInfo villager = generator.FindVillager(TestMCA.ToUUIDString(uuid))!;
+                VillageInfo? listing = generator.FindListingVillage(villager);
+                Assert.Equal(generator.SelectVillagers(alpha).Contains(villager), ReferenceEquals(listing, alpha));
+            }
+
+            Assert.Null(generator.FindListingVillage(generator.FindVillager(TestMCA.ToUUIDString(OutsiderUUID))!));
+        }
+
+        [Fact]
+        public async Task FindListingVillage_ResidentOutsideRange_ReturnsHomeVillage()
+        {
+            // 住民リストに登録されていれば、範囲外にいても住んでいる村
+            TestMCA.CreateModJar(GameDirectory);
+            TestMCA.CreateLevelDat(SavePath, PlayerUUID, "1.20.1");
+            TestMCA.CreateVillagesDat(SavePath,
+                ("Alpha", [], (0, 60, 0), (10, 70, 10)),
+                ("Beta", [TestMCA.ToUUIDString(ResidentUUID)], (1000, 60, 1000), (1010, 70, 1010)));
+            TestRegion.Create(Path.Combine(SavePath, "entities", "r.0.0.mca"),
+                (0, 0, 2, TestMCA.CreateEntityChunk(0, 0, TestMCA.CreateVillagerNbt(ResidentUUID, (5, 64, 5)))));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            VillageInfo? listing = generator.FindListingVillage(generator.FindVillager(TestMCA.ToUUIDString(ResidentUUID))!);
+
+            Assert.Equal("Beta", listing?.VillageName);
+        }
+
         // ── GetEntitiesFileList / GetEntitiesFileCount ────────────────────────
 
         [Fact]

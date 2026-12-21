@@ -76,6 +76,16 @@ namespace MCALib.Utils
         public string MinecraftVersion { get; private set; }
 
         /// <summary>
+        /// 家系図（data/MCA-FamilyTree.dat）。読み込み（<see cref="StartGenerateInfoAll"/>）で読む。読む前・ファイルが無い・読めないときは空の家系図
+        /// </summary>
+        public FamilyTree FamilyTree { get; private set; }
+
+        /// <summary>
+        /// 直前の読み込みで、家系図のファイルがあったのに読めなかったか（そのときの <see cref="FamilyTree"/> は空）
+        /// </summary>
+        public bool IsFamilyTreeReadFailed { get; private set; }
+
+        /// <summary>
         /// ゲームディレクトリのパス
         /// </summary>
         private string _gameDirectory;
@@ -119,6 +129,11 @@ namespace MCALib.Utils
         private Dictionary<string, VillageInfo> _residentVillages;
 
         /// <summary>
+        /// 村人の UUID（小文字）→ 村人（<see cref="VillagerList"/> の要素。同じ UUID の村人が重なれば先の村人）。読み込みの最後に作る
+        /// </summary>
+        private Dictionary<string, MCAVillagerInfo> _villagersByUuid;
+
+        /// <summary>
         /// 処理済みエンティティファイルリスト
         /// </summary>
         private Dictionary<string, string> _entitiesList;
@@ -152,9 +167,11 @@ namespace MCALib.Utils
             _playerUUID = "";
             MinecraftVersion = "";
             _itemReader = ItemStackReaders.ForMinecraftVersion(MinecraftVersion);
+            FamilyTree = FamilyTree.Empty;
             _savePath = "";
             _regionResultBasePath = "";
             _residentVillages = new Dictionary<string, VillageInfo>();
+            _villagersByUuid = new Dictionary<string, MCAVillagerInfo>();
             _entitiesList = new Dictionary<string, string>();
             _skinGenerator = new VillagerSkinGenerator();
         }
@@ -181,8 +198,10 @@ namespace MCALib.Utils
             _playerUUID = CommonLib.GetPlayerUUID(Path.Combine(_savePath, "level.dat"));
             MinecraftVersion = CommonLib.GetMinecraftVersion(Path.Combine(_savePath, "level.dat"));
             _itemReader = ItemStackReaders.ForMinecraftVersion(MinecraftVersion);
+            FamilyTree = FamilyTree.Empty;
 
             _residentVillages = new Dictionary<string, VillageInfo>();
+            _villagersByUuid = new Dictionary<string, MCAVillagerInfo>();
             _entitiesList = new Dictionary<string, string>();
 
             _skinGenerator = new VillagerSkinGenerator(_gameDirectory);
@@ -225,6 +244,7 @@ namespace MCALib.Utils
                 VillageList.Clear();
                 VillagerList.Clear();
                 _residentVillages.Clear();
+                _villagersByUuid.Clear();
                 _entitiesList.Clear();
                 _skinGenerator.Dispose();
             }
@@ -305,6 +325,8 @@ namespace MCALib.Utils
                         progress.Report(new ProgressInfo((int)(percentage * 100.0F), MCAStrings.Format("Progress_CheckChunk", count, entityFileList.Count, percentage.ToString("P"))));
                     }
 
+                    BuildVillagerIndex();
+                    ReadFamilyTree();
                     UpdateVillageInfo();
                     WriteEntitiesList(_entitiesList);
                 }
@@ -382,18 +404,61 @@ namespace MCALib.Utils
 
             // 住民リストに登録されていない村人をフィルタリング（範囲が無い村では選ばない）
             List<MCAVillagerInfo> noVillageFilter = VillagerList.Where(villager =>
-                targetVillage.HasRange &&
-                !_residentVillages.ContainsKey(villager.UUID) &&
-                villager.CoordinatePos.X >= targetVillage.LeftTop.X &&
-                villager.CoordinatePos.Y >= targetVillage.LeftTop.Y &&
-                villager.CoordinatePos.Z >= targetVillage.LeftTop.Z &&
-                villager.CoordinatePos.X <= targetVillage.RightBottom.X &&
-                villager.CoordinatePos.Y <= targetVillage.RightBottom.Y &&
-                villager.CoordinatePos.Z <= targetVillage.RightBottom.Z).ToList();
+                !_residentVillages.ContainsKey(villager.UUID) && IsInVillageRange(villager, targetVillage)).ToList();
 
             // 住民リストに登録されていない村人を追加
             villageFilter.AddRange(noVillageFilter);
             return villageFilter;
+        }
+
+        /// <summary>
+        /// 村人が、どの村の村人一覧（<see cref="SelectVillagers"/>）に入るかを探す。
+        /// </summary>
+        /// <remarks>
+        /// 住民リストに登録されていればその村、登録されていなければ範囲内にいる最初の村（<see cref="VillageList"/> の順）。
+        /// </remarks>
+        /// <param name="villager">村人（<see cref="VillagerList"/> の要素）</param>
+        /// <returns>村（どの村の一覧にも入らないときは null）</returns>
+        public VillageInfo? FindListingVillage(MCAVillagerInfo villager)
+        {
+            if (_residentVillages.TryGetValue(villager.UUID, out VillageInfo? home))
+            {
+                return home;
+            }
+
+            return VillageList.FirstOrDefault(village => IsInVillageRange(villager, village));
+        }
+
+        /// <summary>
+        /// UUID で村人を探す（大文字・小文字は区別しない）。
+        /// </summary>
+        /// <param name="uuid">村人の UUID</param>
+        /// <returns>村人（<see cref="VillagerList"/> の要素。見つからないときは null）</returns>
+        public MCAVillagerInfo? FindVillager(string? uuid)
+        {
+            if (string.IsNullOrEmpty(uuid))
+            {
+                return null;
+            }
+
+            return _villagersByUuid.TryGetValue(uuid.ToLowerInvariant(), out MCAVillagerInfo? villager) ? villager : null;
+        }
+
+        /// <summary>
+        /// 村人が村の範囲内にいるか（範囲が無い村では false）
+        /// </summary>
+        /// <param name="villager">村人</param>
+        /// <param name="village">村</param>
+        /// <returns>範囲内にいれば true</returns>
+        private static bool IsInVillageRange(MCAVillagerInfo villager, VillageInfo village)
+        {
+            return village.HasRange &&
+                villager.CoordinatePos.X >= village.LeftTop.X &&
+                villager.CoordinatePos.Y >= village.LeftTop.Y &&
+                villager.CoordinatePos.Z >= village.LeftTop.Z &&
+                villager.CoordinatePos.X <= village.RightBottom.X &&
+                villager.CoordinatePos.Y <= village.RightBottom.Y &&
+                villager.CoordinatePos.Z <= village.RightBottom.Z;
         }
 
         /// <summary>
@@ -638,6 +703,9 @@ namespace MCALib.Utils
         {
             // 村の基本情報の生成
             VillagerList.Clear();
+            _villagersByUuid.Clear();
+            FamilyTree = FamilyTree.Empty;
+            IsFamilyTreeReadFailed = false;
             ReadEntitiesList();
             GenerateVillageInfo();
             return;
@@ -686,6 +754,43 @@ namespace MCALib.Utils
             foreach (NbtTag villager in villagers ?? new NbtCompound())
             {
                 _residentVillages.TryAdd(villager.Name!, village);
+            }
+
+            return;
+        }
+
+        /// <summary>
+        /// UUID で村人を引く表（<see cref="FindVillager"/>）を作る。
+        /// </summary>
+        private void BuildVillagerIndex()
+        {
+            _villagersByUuid.Clear();
+            foreach (MCAVillagerInfo villager in VillagerList)
+            {
+                _villagersByUuid.TryAdd(villager.UUID.ToLowerInvariant(), villager);
+            }
+
+            return;
+        }
+
+        /// <summary>
+        /// 家系図（data/MCA-FamilyTree.dat）を読む。読めないときは空の家系図にし、<see cref="IsFamilyTreeReadFailed"/> を true にする（村・村人の読み込みは止めない）。
+        /// </summary>
+        /// <remarks>
+        /// 家系図は毎回ファイルから読む（中間キャッシュには入れない）。
+        /// </remarks>
+        private void ReadFamilyTree()
+        {
+            try
+            {
+                FamilyTree = FamilyTree.Load(Path.Combine(_savePath, "data", FamilyTree.FileName));
+                IsFamilyTreeReadFailed = false;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                FamilyTree = FamilyTree.Empty;
+                IsFamilyTreeReadFailed = true;
+                Debug.WriteLine($"家系図を読めませんでした: {ex}");
             }
 
             return;

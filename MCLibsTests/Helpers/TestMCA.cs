@@ -423,6 +423,62 @@ namespace MCLibsTests.Helpers
         }
 
         /// <summary>
+        /// 家系図（MCA-FamilyTree.dat）の1人分の NBT を作成する。
+        /// </summary>
+        /// <param name="uuid">本人の UUID（int 4つ。名前のキーになる）</param>
+        /// <param name="name">名前</param>
+        /// <param name="gender">性別の値（1 = 男性、2 = 女性）</param>
+        /// <param name="father">父の UUID（null なら 0）</param>
+        /// <param name="mother">母の UUID（null なら 0）</param>
+        /// <param name="spouse">配偶者の UUID（null なら 0）</param>
+        /// <param name="marriageState">結婚の状態の値</param>
+        /// <param name="isDeceased">死亡しているか</param>
+        /// <param name="isPlayer">プレイヤーか</param>
+        /// <param name="children">子どもの UUID</param>
+        /// <returns>1人分の NBT</returns>
+        public static NbtCompound CreateFamilyTreeMemberNbt(int[] uuid, string name, int gender = 1, int[]? father = null, int[]? mother = null,
+            int[]? spouse = null, int marriageState = 0, bool isDeceased = false, bool isPlayer = false, params int[][] children)
+        {
+            var childList = new NbtList("children", NbtTagType.Compound);
+            foreach (int[] child in children)
+            {
+                childList.Add(new NbtCompound { new NbtIntArray("uuid", child) });
+            }
+
+            return new NbtCompound(ToUUIDString(uuid))
+            {
+                new NbtString("name", name),
+                new NbtInt("gender", gender),
+                new NbtByte("isPlayer", (byte)(isPlayer ? 1 : 0)),
+                new NbtByte("isDeceased", (byte)(isDeceased ? 1 : 0)),
+                new NbtIntArray("father", father ?? [0, 0, 0, 0]),
+                new NbtIntArray("mother", mother ?? [0, 0, 0, 0]),
+                new NbtIntArray("spouse", spouse ?? [0, 0, 0, 0]),
+                new NbtInt("marriageState", marriageState),
+                childList,
+            };
+        }
+
+        /// <summary>
+        /// &lt;savePath&gt;/data/MCA-FamilyTree.dat を作成する。
+        /// </summary>
+        /// <param name="savePath">ワールドのセーブデータのパス</param>
+        /// <param name="members">1人分の NBT（<see cref="CreateFamilyTreeMemberNbt"/> で作る）</param>
+        public static void CreateFamilyTreeDat(string savePath, params NbtCompound[] members)
+        {
+            var data = new NbtCompound("data");
+            foreach (NbtCompound member in members)
+            {
+                data.Add(member);
+            }
+
+            var root = new NbtCompound("") { data, new NbtInt("DataVersion", 3465) };
+            string dataPath = Path.Combine(savePath, "data");
+            Directory.CreateDirectory(dataPath);
+            new NbtFile(root).SaveToFile(Path.Combine(dataPath, "MCA-FamilyTree.dat"), NbtCompression.GZip);
+        }
+
+        /// <summary>
         /// int 4つの UUID を文字列に変換する。
         /// </summary>
         public static string ToUUIDString(int[] uuid)
