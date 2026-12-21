@@ -190,6 +190,23 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
+        public async Task StartGenerateInfoAll_FamilyTreeCannotBeOpened_IsReadFailed()
+        {
+            // 家系図はあるのに開けない（ほかのプロセスが開いている）ときは、「無い」ではなく「読めなかった」にする
+            CreateWorld();
+            TestMCA.CreateFamilyTreeDat(SavePath, TestMCA.CreateFamilyTreeMemberNbt(ResidentUUID, "Resident"));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            using (new FileStream(Path.Combine(SavePath, "data", "MCA-FamilyTree.dat"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await generator.StartGenerateInfoAll(new ProgressRecorder());
+            }
+
+            Assert.Equal(0, generator.FamilyTree.Count);
+            Assert.True(generator.IsFamilyTreeReadFailed);
+            Assert.Equal(3, generator.VillagerList.Count);
+        }
+
+        [Fact]
         public async Task StartGenerateInfoAll_FamilyTreeRemoved_IsEmptyOnReload()
         {
             // 読み直したときは、前の家系図を残さない

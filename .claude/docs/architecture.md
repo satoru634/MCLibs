@@ -56,7 +56,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `VillagerEquipment` | 村人の装備（メインハンド・オフハンド・頭・胴・脚・足の `ItemStackInfo?`）。`HandItems` は [メイン, オフ]、`ArmorItems` は [足, 脚, 胴, 頭] の順に読む |
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
-| | `FamilyTree`、`FamilyTreeMember`、`McaRelationshipState` | 家系図（`data/MCA-FamilyTree.dat`）。`FamilyTree.Load` で読み（ファイルが無ければ空の家系図、NBT として読めなければ `InvalidDataException`）、UUID で人（`FamilyTreeMember`：名前・性別の値・プレイヤーか・死亡しているか・父・母・配偶者・結婚の状態・子ども）を引く。父・母・配偶者・子ども・兄弟姉妹（親の一方が同じ人を含む。MCA の `siblings()` と同じ）・孫を返す。相手が家系図に無いときは除く（MCA の家系図の画面と同じ）。UUID は小文字にそろえ、0 の UUID は「いない」（空文字）にする。結婚の状態・性別の範囲外の値は、MCA と同じく未婚・未設定にする |
+| | `FamilyTree`、`FamilyTreeMember`、`McaRelationshipState` | 家系図（`data/MCA-FamilyTree.dat`）。`FamilyTree.Load` で読み（ファイル・フォルダが無ければ空の家系図、開けなければ `IOException`・`UnauthorizedAccessException`、NBT として読めなければ `InvalidDataException`。無いかどうかは開いてみて決める。`File.Exists` はアクセスを拒否されたときも false を返すため）、UUID で人（`FamilyTreeMember`：名前・性別の値・プレイヤーか・死亡しているか・父・母・配偶者・結婚の状態・子ども）を引く。父・母・配偶者・子ども・兄弟姉妹（親の一方が同じ人を含む。MCA の `siblings()` と同じ）・孫を返す。相手が家系図に無いときは除く（MCA の家系図の画面と同じ）。UUID は小文字にそろえ、0 の UUID は「いない」（空文字）にする。結婚の状態・性別の範囲外の値は、MCA と同じく未婚・未設定にする |
 | | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前。プレリリース・ビルドメタデータは英数字と `-` の空でない識別子だけを受け付ける）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版、`LayeredSkin`（7.6.28-beta.1）はスキンの顔と髪の構成が変わった最初の版 |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`。村の `reputation` から求める MCA の計算）・配り切れていない好感度（`UnspentHearts`）・住民の好感度の合計（`ResidentHearts`。`VillagerInfoGenerator` が村人から集計する）と、その2つを足した総好感度（`GetTotalHearts`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
@@ -92,7 +92,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
    - 1人の村人の読み取りに失敗しても（座標・UUID が読めないなど）、全体は止めずにその村人を読み飛ばし、`SkippedVillagerCount` に数えます。読み飛ばした村人がいたエンティティファイルは `entities_list.json` に更新日時を記録しないので、次の読み込みでも読み直します（件数は毎回数えられます）。
 4. **家系図の読み込み**（`ReadFamilyTree`）
    - 村人の一覧を UUID で引く表（`FindVillager` で使う）を作ってから、`data/MCA-FamilyTree.dat` を `FamilyTree` に読みます。家系図は毎回ファイルから読み、中間キャッシュには入れません。
-   - ファイルが無いときは空の家系図です。読めないとき（壊れている・開けない）は空の家系図にして `IsFamilyTreeReadFailed` を true にし、村・村人の読み込みは止めません。
+   - ファイルが無いときは空の家系図です。読めないとき（壊れている・開けない・アクセスを拒否された）は空の家系図にして `IsFamilyTreeReadFailed` を true にし、村・村人の読み込みは止めません。
 5. **村の集計**（`UpdateVillageInfo`）
    - 村ごとに `SelectVillagers` で村人を集め、職業 ID が `NonResidentProfessionIds`（無法者）以外を人口、`GuardProfessionIds`（衛兵・弓兵）を衛兵として数え、衛兵率を算出します。表示名は言語で変わるため、職業 ID で判定します。村の一覧は名前順に並べます。
    - 最後に `entities_list.json` と `cache_info.json` を更新します。キャンセルしたときは更新しません。

@@ -67,7 +67,7 @@ namespace MCALib.Data
         public McaRelationshipState RelationshipState { get; }
 
         /// <summary>
-        /// 子どもの UUID（家系図に記録された順。重なりと空の UUID は除く）
+        /// 子どもの UUID（家系図に記録された順。重なりと空の UUID は除く。変更できない）
         /// </summary>
         public IReadOnlyList<string> ChildUuids { get; }
 
@@ -101,7 +101,7 @@ namespace MCALib.Data
             MotherUuid = NormalizeUuid(motherUuid);
             SpouseUuid = NormalizeUuid(spouseUuid);
             RelationshipState = Enum.IsDefined(relationshipState) ? relationshipState : McaRelationshipState.Single;
-            ChildUuids = childUuids.Select(NormalizeUuid).Where(child => child.Length > 0).Distinct().ToList();
+            ChildUuids = childUuids.Select(NormalizeUuid).Where(child => child.Length > 0).Distinct().ToList().AsReadOnly();
         }
 
         /// <summary>

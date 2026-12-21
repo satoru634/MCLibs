@@ -86,6 +86,34 @@ namespace MCLibsTests.MCALib.Data
         }
 
         [Fact]
+        public void Load_NoFileInExistingFolder_ReturnsEmpty()
+        {
+            Directory.CreateDirectory(_temp.Combine("data"));
+
+            Assert.Same(FamilyTree.Empty, FamilyTree.Load(Path.Combine(_temp.Path, "data", FamilyTree.FileName)));
+        }
+
+        [Fact]
+        public void Load_PathIsFolder_ThrowsInsteadOfReturningEmpty()
+        {
+            // 開けないパスを「無い」と取り違えない（File.Exists はフォルダやアクセスを拒否されたパスで false を返す）
+            string path = _temp.Combine("data", FamilyTree.FileName);
+            Directory.CreateDirectory(path);
+
+            Assert.Throws<UnauthorizedAccessException>(() => FamilyTree.Load(path));
+        }
+
+        [Fact]
+        public void Load_FileLockedByOtherProcess_ThrowsIOException()
+        {
+            TestMCA.CreateFamilyTreeDat(_temp.Path, CreateFamilyNbt());
+            string path = Path.Combine(_temp.Path, "data", FamilyTree.FileName);
+            using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+            Assert.Throws<IOException>(() => FamilyTree.Load(path));
+        }
+
+        [Fact]
         public void Load_BrokenFile_ThrowsInvalidDataException()
         {
             string path = _temp.Combine("broken.dat");
