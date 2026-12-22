@@ -682,8 +682,8 @@ namespace MCALib.Utils
                 Directory.CreateDirectory(outputDir);
             }
 
-            // 村人の情報をCSV形式で出力
-            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), SelectVillagers(village), new MCAVillagerInfoMap(_playerUUID));
+            // 村人の情報をCSV形式で出力（世代は読み込んだ家系図から求める）
+            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), SelectVillagers(village), new MCAVillagerInfoMap(_playerUUID, FamilyTree));
             return;
         }
 

@@ -30,7 +30,8 @@ namespace MCALib.Data
         /// 引数付きのコンストラクタのため、CSV出力には CommonLib.WriteCsv(outputPath, data, classMap) を使う。
         /// </remarks>
         /// <param name="playerUUID">好感度・あだ名の列に出力するプレイヤーのUUID</param>
-        public MCAVillagerInfoMap(string playerUUID)
+        /// <param name="familyTree">世代の列（generation）を求める家系図（null なら世代の列は空）</param>
+        public MCAVillagerInfoMap(string playerUUID, FamilyTree? familyTree = null)
         {
             Map(m => m.Name).Index(0).Name("villager_name");
             Map(m => m.Gender).Index(1).Name("gender");
@@ -82,6 +83,9 @@ namespace MCALib.Data
             Map(m => m.InfectionProgress).Index(39).Name("infection_progress");
             Map(m => m.Nicknames).Index(40).Name("nickname").Convert((ConvertToStringArgs<MCAVillagerInfo> args) => args.Value.GetNickname(playerUUID));
             Map(m => m.DataFormat).Index(41).Name("data_format");
+
+            // 世代は家系図から求める（家系図にいない・家系図が無いときは空）
+            MapValue(42, "generation", info => familyTree?.GetGeneration(info.UUID)?.ToString(CultureInfo.InvariantCulture) ?? "");
         }
 
         /// <summary>
