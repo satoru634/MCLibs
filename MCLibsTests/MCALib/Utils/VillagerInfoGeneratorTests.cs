@@ -1108,6 +1108,29 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("0", hearts[TestMCA.ToUUIDString(WandererUUID)]);
         }
 
+        [Fact]
+        public async Task OutputVillagerListCSV_WritesGenerationFromFamilyTree()
+        {
+            // 住民は家系図の親の子（第2世代）。範囲内の村人は家系図にいないので空
+            CreateWorld();
+            int[] parentUUID = [7, 7, 7, 7];
+            TestMCA.CreateFamilyTreeDat(SavePath,
+                TestMCA.CreateFamilyTreeMemberNbt(parentUUID, "Parent", 1, children: [ResidentUUID]),
+                TestMCA.CreateFamilyTreeMemberNbt(ResidentUUID, "Resident", 1, parentUUID));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            string outputPath = _temp.Combine("csv");
+
+            generator.OutputVillagerListCSV(outputPath, "Alpha");
+
+            string[] lines = File.ReadAllLines(Path.Combine(outputPath, "Alpha", "all_villagers.csv"));
+            int generationIndex = Array.IndexOf(lines[0].Split(','), "generation");
+            int uuidIndex = Array.IndexOf(lines[0].Split(','), "UUID");
+            var generations = lines.Skip(1).Select(l => l.Split(',')).ToDictionary(c => c[uuidIndex], c => c[generationIndex]);
+            Assert.Equal("2", generations[TestMCA.ToUUIDString(ResidentUUID)]);
+            Assert.Equal("", generations[TestMCA.ToUUIDString(WandererUUID)]);
+        }
+
         // ── OutputVillageInfo ─────────────────────────────────────────────────
 
         [Fact]

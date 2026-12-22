@@ -23,10 +23,10 @@ namespace MCLibsTests.MCALib.Data
         /// <summary>
         /// CSV に出力し、ヘッダーと1行目を列名→値の辞書で返す。
         /// </summary>
-        private Dictionary<string, string> WriteAndReadFirstRow(MCAVillagerInfo info)
+        private Dictionary<string, string> WriteAndReadFirstRow(MCAVillagerInfo info, FamilyTree? familyTree = null)
         {
             string path = _temp.Combine("villagers.csv");
-            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { info }, new MCAVillagerInfoMap(Player));
+            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { info }, new MCAVillagerInfoMap(Player, familyTree));
 
             string[] lines = File.ReadAllLines(path);
             string[] header = lines[0].Split(',');
@@ -44,7 +44,7 @@ namespace MCLibsTests.MCALib.Data
             CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo() }, new MCAVillagerInfoMap(Player));
 
             string[] header = File.ReadAllLines(path)[0].Split(',');
-            Assert.Equal(42, header.Length);
+            Assert.Equal(43, header.Length);
             Assert.Equal("villager_name", header[0]);
             Assert.Equal("hearts", header[3]);
             Assert.Equal("hetero", header[31]);
@@ -67,9 +67,42 @@ namespace MCLibsTests.MCALib.Data
                 "clothes", "hair", "gene_eumelanin", "gene_face", "gene_hemoglobin", "gene_melanin", "gene_pheomelanin", "gene_skin",
                 "hair_color_blue", "hair_color_green", "hair_color_red", "albinism", "hetero",
                 "village_id", "profession_id", "profession_level", "personality", "personality_source", "traits",
-                "is_baby_male", "infection_progress", "nickname", "data_format",
+                "is_baby_male", "infection_progress", "nickname", "data_format", "generation",
             ];
             Assert.Equal(expected, header);
+        }
+
+        [Fact]
+        public void Constructor_WithFamilyTree_WritesGeneration()
+        {
+            // 親 → 本人の2世代。本人は第2世代
+            var tree = new FamilyTree(
+            [
+                new FamilyTreeMember("parent", "Parent", 1, false, false, "", "", "", McaRelationshipState.Single, ["self"]),
+                new FamilyTreeMember("self", "Self", 1, false, false, "parent", "", "", McaRelationshipState.Single, []),
+            ]);
+
+            var row = WriteAndReadFirstRow(new MCAVillagerInfo { UUID = "self" }, tree);
+
+            Assert.Equal("2", row["generation"]);
+        }
+
+        [Fact]
+        public void Constructor_NotInFamilyTree_WritesEmptyGeneration()
+        {
+            var tree = new FamilyTree([new FamilyTreeMember("other", "Other", 1, false, false, "", "", "", McaRelationshipState.Single, [])]);
+
+            var row = WriteAndReadFirstRow(new MCAVillagerInfo { UUID = "self" }, tree);
+
+            Assert.Equal("", row["generation"]);
+        }
+
+        [Fact]
+        public void Constructor_NoFamilyTree_WritesEmptyGeneration()
+        {
+            var row = WriteAndReadFirstRow(new MCAVillagerInfo { UUID = "self" });
+
+            Assert.Equal("", row["generation"]);
         }
 
         [Fact]
