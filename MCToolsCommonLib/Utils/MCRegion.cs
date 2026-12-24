@@ -20,6 +20,16 @@ namespace MCToolsCommonLib.Utils
         private MemoryStream _regionData;
 
         /// <summary>
+        /// セクターの大きさ（バイト）
+        /// </summary>
+        private const int SectorSize = 4096;
+
+        /// <summary>
+        /// ヘッダー（位置テーブルとタイムスタンプ）の大きさ（バイト）
+        /// </summary>
+        private const int HeaderSize = SectorSize * 2;
+
+        /// <summary>
         /// 破棄済みフラグ
         /// </summary>
         private bool _disposed = false;
@@ -163,7 +173,8 @@ namespace MCToolsCommonLib.Utils
         /// 指定されたチャンクのデータをNBTフォーマットで取得する。<see cref="GetChunkData"/> と違い、チャンクが無いときと、チャンクはあるのに読めないときを区別する。
         /// </summary>
         /// <remarks>
-        /// 読めないのは、位置がヘッダーやファイルの外を指している・長さがファイルの外まである・ZLib 以外の圧縮形式（GZip・無圧縮・外部ファイル）・圧縮や NBT が壊れているときです。
+        /// <para>読めないのは、ヘッダー（8192 バイト）が途中で切れている・位置がヘッダーやファイルの外を指している・セクター数が 0・長さが割り当てられたセクターやファイルの外まである・ZLib 以外の圧縮形式（GZip・無圧縮・外部ファイル）・圧縮や NBT が壊れているときです。</para>
+        /// <para>0 バイトのファイルは、Minecraft と同じく、チャンクが1つも無いリージョンとして扱います。</para>
         /// </remarks>
         /// <param name="chunkX">チャンクX座標</param>
         /// <param name="chunkZ">チャンクZ座標</param>
@@ -173,6 +184,17 @@ namespace MCToolsCommonLib.Utils
         {
             chunkData = null;
 
+            // 0 バイトのファイルは空のリージョン。ヘッダー（位置テーブルとタイムスタンプ）が途中で切れているファイルは、どのチャンクの位置も信用できない
+            if (_regionData.Length == 0)
+            {
+                return true;
+            }
+
+            if (_regionData.Length < HeaderSize)
+            {
+                return false;
+            }
+
             // チャンクの位置を取得
             (int offset, int sectors) location = GetChunkLocation(chunkX, chunkZ);
             if (location == (0, 0))
@@ -180,21 +202,22 @@ namespace MCToolsCommonLib.Utils
                 return true;
             }
 
-            // 先頭の2セクターはヘッダー（位置テーブルとタイムスタンプ）
-            if (location.offset < 2)
+            // 先頭の2セクターはヘッダー。セクター数が 0 の位置も壊れている
+            if ((location.offset < HeaderSize / SectorSize) || (location.sectors == 0))
             {
                 return false;
             }
 
-            // 長さ(4バイト)と圧縮形式(1バイト)と、それに続くデータがファイルの中にあるか確認
-            long offset = (long)location.offset * 4096;
+            // 長さ(4バイト)と圧縮形式(1バイト)と、それに続くデータが、割り当てられたセクターとファイルの中にあるか確認
+            // （Minecraft も、割り当てられたセクターを超える長さのチャンクは読まない）
+            long offset = (long)location.offset * SectorSize;
             if (offset + 5 > _regionData.Length)
             {
                 return false;
             }
 
             int length = GetDataLength((int)offset);
-            if ((length <= 1) || (offset + 4 + length > _regionData.Length))
+            if ((length <= 1) || (4L + length > (long)location.sectors * SectorSize) || (offset + 4 + length > _regionData.Length))
             {
                 return false;
             }

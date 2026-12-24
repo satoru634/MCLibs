@@ -50,6 +50,7 @@ namespace MCALib.Utils
         static public async Task<EntityScanResult> ScanVillageAsync(string entitiesDirectory, VillageInfo village, IProgress<ProgressInfo>? progress = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(village);
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (!village.HasRange)
             {
@@ -94,6 +95,7 @@ namespace MCALib.Utils
             ArgumentNullException.ThrowIfNull(entitiesDirectory);
             ArgumentNullException.ThrowIfNull(corner1);
             ArgumentNullException.ThrowIfNull(corner2);
+            cancellationToken.ThrowIfCancellationRequested();
 
             ScanContext context = new ScanContext(
                 new Point3D(Math.Min(corner1.X, corner2.X), Math.Min(corner1.Y, corner2.Y), Math.Min(corner1.Z, corner2.Z)),

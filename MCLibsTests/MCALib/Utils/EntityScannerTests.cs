@@ -225,6 +225,21 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Empty(result.FailedRegionFiles);
         }
 
+        [Fact]
+        public void Scan_TruncatedRegionFile_IsRecordedButEmptyFileIsNot()
+        {
+            CreateEntityFiles((0, 0, [Entity("minecraft:cow", (5, 70, 5))]));
+            string truncated = Path.Combine(EntitiesDirectory, "r.-1.0.mca");
+            File.WriteAllBytes(truncated, new byte[100]);
+            File.WriteAllBytes(Path.Combine(EntitiesDirectory, "r.0.-1.mca"), []);
+
+            EntityScanResult result = ScanDefault();
+
+            // ヘッダーが途中で切れたファイルは記録し、0 バイトのファイルは空のリージョンとして扱う
+            Assert.Equal("minecraft:cow", Assert.Single(result.Entities).Id);
+            Assert.Equal([truncated], result.FailedRegionFiles);
+        }
+
         // ── 1体分の値 ────────────────────────────────────────────────────────
 
         [Fact]
@@ -397,6 +412,17 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
+        public void Scan_CanceledWithoutRegionFiles_Throws()
+        {
+            // 読むリージョンファイルが無くても、キャンセル済みなら例外にする
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+
+            Assert.Throws<OperationCanceledException>(() =>
+                EntityScanner.Scan(_temp.Combine("none"), new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token));
+        }
+
+        [Fact]
         public async Task ScanAsync_ReadsOnOtherThreadAndCanBeCanceled()
         {
             CreateEntityFiles((0, 0, [Entity("minecraft:cow", (5, 70, 5))]));
@@ -440,6 +466,20 @@ namespace MCLibsTests.MCALib.Utils
 
             Assert.Empty(result.Entities);
             Assert.Equal(100, Assert.Single(progress.Reports).ProgressValue);
+        }
+
+        [Fact]
+        public async Task ScanVillageAsync_CanceledVillageWithoutRange_Throws()
+        {
+            var village = new VillageInfo(TestMCA.CreateVillageNbt(1, "NoBuildings", []));
+            var progress = new RecordingProgress();
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+
+            // 範囲が無い村でも、キャンセル済みなら例外にする（完了は知らせない）
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                EntityScanner.ScanVillageAsync(EntitiesDirectory, village, progress, cancellation.Token));
+            Assert.Empty(progress.Reports);
         }
     }
 }
