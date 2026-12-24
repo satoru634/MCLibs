@@ -29,7 +29,7 @@ MCLibs.sln
 | | `SnbtWriter` | NBT を SNBT（文字列で書いた NBT）にする（fNbt には SNBT を書き出す機能が無いため）。書き方は Minecraft 1.20 の `/data get` の出力に合わせる（「SNBT の書き方」の節）。`WriteList` は NBT の一覧を、1行に1つの SNBT のリストとして書く |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
-| | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得。`GetChunkData` はチャンクが無いときも読めないときも null、`TryGetChunkData` は読めない（壊れている・ZLib 以外の圧縮形式）ときに false を返して区別する |
+| | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得。`GetChunkData` はチャンクが無いときも読めないときも null、`TryGetChunkData` は読めない（ヘッダーが途中で切れている・位置や長さが割り当てられたセクターやファイルの外を指す・ZLib 以外の圧縮形式・圧縮や NBT が壊れている）ときに false を返して区別する。0 バイトのファイルは Minecraft と同じく空のリージョン |
 | | `ModCollector`、`ResourcePackInfo` | MOD jar・リソースパックの収集と検索。`ModCollector.GetModVersion(名前空間)` で MOD のバージョンを返す |
 | | `ConvertJsonValue` | JSON 値（`object`）を int/double/string に変換 |
 

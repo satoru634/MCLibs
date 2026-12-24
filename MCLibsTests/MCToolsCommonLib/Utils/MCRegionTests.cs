@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using fNbt;
 using MCLibsTests.Helpers;
 using MCToolsCommonLib.Utils;
@@ -208,6 +208,60 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             region.ReadFile(path);
 
             Assert.False(region.TryGetChunkData(0, 0, out _));
+        }
+
+        [Fact]
+        public void TryGetChunkData_LengthBeyondAllocatedSectors_ReturnsFalse()
+        {
+            // 長さが割り当てられた1セクターを超え、次のチャンクに食い込んでいる（ファイルの中には収まる）
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)), (1, 0, 2, CreateChunkNbt(20)));
+            TestRegion.SetChunkLength(path, 0, 0, TestRegion.SectorSize - 3);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.False(region.TryGetChunkData(0, 0, out _));
+            Assert.True(region.TryGetChunkData(1, 0, out NbtTag? chunk));
+            Assert.Equal(20, chunk?["Marker"].IntValue);
+        }
+
+        [Fact]
+        public void TryGetChunkData_ZeroSectors_ReturnsFalse()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            TestRegion.SetLocation(path, 0, 0, 2, 0);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.False(region.TryGetChunkData(0, 0, out _));
+        }
+
+        [Fact]
+        public void TryGetChunkData_EmptyFile_ReturnsTrueAndNull()
+        {
+            // Minecraft と同じく、0 バイトのファイルはチャンクが1つも無いリージョン
+            string path = _temp.Combine("r.0.0.mca");
+            File.WriteAllBytes(path, []);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.True(region.TryGetChunkData(0, 0, out NbtTag? chunk));
+            Assert.Null(chunk);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(TestRegion.SectorSize)]
+        [InlineData(TestRegion.SectorSize * 2 - 1)]
+        public void TryGetChunkData_TruncatedHeader_ReturnsFalse(int fileLength)
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            File.WriteAllBytes(path, File.ReadAllBytes(path)[..fileLength]);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            // 位置テーブルが残っているチャンクも、無くなったチャンクも読めない扱い
+            Assert.False(region.TryGetChunkData(0, 0, out _));
+            Assert.False(region.TryGetChunkData(31, 31, out _));
         }
 
         // ── ReadFile ──────────────────────────────────────────────────────────
