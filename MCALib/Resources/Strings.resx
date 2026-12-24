@@ -123,6 +123,7 @@
 
   <!-- 進捗 -->
   <data name="Progress_CheckChunk" xml:space="preserve"><value>チャンクを確認中... {0} / {1} ({2})</value></data>
+  <data name="Progress_ScanEntities" xml:space="preserve"><value>エンティティを確認中... {0} / {1} ({2})</value></data>
   <data name="Progress_Canceled" xml:space="preserve"><value>処理をキャンセルしました。</value></data>
   <data name="Progress_Completed" xml:space="preserve"><value>処理が完了しました。</value></data>
 

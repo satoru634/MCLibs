@@ -123,6 +123,7 @@
 
   <!-- 進捗 -->
   <data name="Progress_CheckChunk" xml:space="preserve"><value>Checking chunks... {0} / {1} ({2})</value></data>
+  <data name="Progress_ScanEntities" xml:space="preserve"><value>Checking entities... {0} / {1} ({2})</value></data>
   <data name="Progress_Canceled" xml:space="preserve"><value>Canceled.</value></data>
   <data name="Progress_Completed" xml:space="preserve"><value>Completed.</value></data>
 
