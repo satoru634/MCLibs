@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO;
+using CsvHelper;
 using MCALib.Data;
 using MCLibsTests.Helpers;
 using MCToolsCommonLib.BaseData;
@@ -195,6 +197,69 @@ namespace MCLibsTests.MCALib.Data
             var row = WriteAndReadFirstRow(info);
 
             Assert.Equal("0", row["hearts"]);
+        }
+
+        // ── 追加の列 ─────────────────────────────────────────────────────────
+
+        [Fact]
+        public void Constructor_WithExtraColumns_AppendsAfterFixedColumnsInOrder()
+        {
+            string path = _temp.Combine("villagers.csv");
+            CsvExtraColumn<MCAVillagerInfo>[] extra =
+            [
+                new CsvExtraColumn<MCAVillagerInfo>("favorite", info => (info.UUID == "a").ToString()),
+                new CsvExtraColumn<MCAVillagerInfo>("tags", info => info.UUID + "-tag"),
+            ];
+
+            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo { UUID = "a" } }, new MCAVillagerInfoMap(Player, null, extra));
+
+            string[] lines = File.ReadAllLines(path);
+            string[] header = lines[0].Split(',');
+            Assert.Equal(MCAVillagerInfoMap.ColumnCount + 2, header.Length);
+            Assert.Equal("generation", header[MCAVillagerInfoMap.ColumnCount - 1]);
+            Assert.Equal(["favorite", "tags"], header[MCAVillagerInfoMap.ColumnCount..]);
+            string[] values = lines[1].Split(',');
+            Assert.Equal(["True", "a-tag"], values[MCAVillagerInfoMap.ColumnCount..]);
+        }
+
+        [Fact]
+        public void Constructor_ExtraColumnReturnsNull_WritesEmpty()
+        {
+            var extra = new CsvExtraColumn<MCAVillagerInfo>("memo", info => null);
+            string path = _temp.Combine("villagers.csv");
+
+            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo() }, new MCAVillagerInfoMap(Player, null, [extra]));
+
+            string[] values = File.ReadAllLines(path)[1].Split(',');
+            Assert.Equal("", values[MCAVillagerInfoMap.ColumnCount]);
+        }
+
+        [Fact]
+        public void Constructor_ExtraColumnWithCommaAndNewLine_CanBeReadBack()
+        {
+            // メモのように「,」「"」・改行を含む値も、CSV として読み戻せる形で書く
+            const string memo = "1行目, \"引用\"\n2行目";
+            var extra = new CsvExtraColumn<MCAVillagerInfo>("memo", info => memo);
+            string path = _temp.Combine("villagers.csv");
+
+            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo() }, new MCAVillagerInfoMap(Player, null, [extra]));
+
+            using var reader = new StreamReader(path);
+            using var csv = new CsvReader(reader, CultureInfo.InvariantCulture);
+            csv.Read();
+            csv.ReadHeader();
+            csv.Read();
+            Assert.Equal(memo, csv.GetField("memo"));
+        }
+
+        [Fact]
+        public void Constructor_NoExtraColumns_WritesFixedColumnsOnly()
+        {
+            string path = _temp.Combine("villagers.csv");
+
+            CommonLib.WriteCsv(path, new List<MCAVillagerInfo> { new MCAVillagerInfo() }, new MCAVillagerInfoMap(Player, null, []));
+
+            Assert.Equal(MCAVillagerInfoMap.ColumnCount, File.ReadAllLines(path)[0].Split(',').Length);
         }
     }
 }

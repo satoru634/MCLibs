@@ -9,6 +9,7 @@ namespace MCALib.Data
     /// </summary>
     /// <remarks>
     /// 列の名前・順番は利用者の CSV の互換のために変えない。列を足すときは末尾に足す。
+    /// 利用側が持つデータの列（<see cref="CsvExtraColumn{T}"/>）は、決まった列（<see cref="ColumnCount"/> 列）の後ろに足す。
     /// 見た目の列（clothes〜hetero）は <see cref="MCAVillagerInfo.Appearance"/> などから、以前と同じ意味の値を求めて出力する。
     /// </remarks>
     public class MCAVillagerInfoMap : ClassMap<MCAVillagerInfo>
@@ -24,6 +25,11 @@ namespace MCALib.Data
         public const string TraitSeparator = ";";
 
         /// <summary>
+        /// 決まった列の数（追加の列は、この番号から並ぶ）
+        /// </summary>
+        public const int ColumnCount = 43;
+
+        /// <summary>
         /// コンストラクタ
         /// </summary>
         /// <remarks>
@@ -31,7 +37,8 @@ namespace MCALib.Data
         /// </remarks>
         /// <param name="playerUUID">好感度・あだ名の列に出力するプレイヤーのUUID</param>
         /// <param name="familyTree">世代の列（generation）を求める家系図（null なら世代の列は空）</param>
-        public MCAVillagerInfoMap(string playerUUID, FamilyTree? familyTree = null)
+        /// <param name="extraColumns">決まった列の後ろに足す列（null なら足さない）</param>
+        public MCAVillagerInfoMap(string playerUUID, FamilyTree? familyTree = null, IEnumerable<CsvExtraColumn<MCAVillagerInfo>>? extraColumns = null)
         {
             Map(m => m.Name).Index(0).Name("villager_name");
             Map(m => m.Gender).Index(1).Name("gender");
@@ -86,6 +93,15 @@ namespace MCALib.Data
 
             // 世代は家系図から求める（家系図にいない・家系図が無いときは空）
             MapValue(42, "generation", info => familyTree?.GetGeneration(info.UUID)?.ToString(CultureInfo.InvariantCulture) ?? "");
+
+            // 利用側が持つデータの列は、決まった列の後ろに渡した順で足す
+            int index = ColumnCount;
+            foreach (CsvExtraColumn<MCAVillagerInfo> column in extraColumns ?? [])
+            {
+                Func<MCAVillagerInfo, string?> getValue = column.GetValue;
+                MapValue(index, column.Name, info => getValue(info) ?? "");
+                index++;
+            }
         }
 
         /// <summary>

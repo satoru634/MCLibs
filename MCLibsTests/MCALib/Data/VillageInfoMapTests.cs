@@ -115,5 +115,39 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal("0", row["reputation"]);
             Assert.Equal("0", row["total_hearts"]);
         }
+
+        // ── 追加の列 ─────────────────────────────────────────────────────────
+
+        [Fact]
+        public void Constructor_WithExtraColumns_AppendsAfterFixedColumnsInOrder()
+        {
+            CsvExtraColumn<VillageInfo>[] extra =
+            [
+                new CsvExtraColumn<VillageInfo>("favorite", village => (village.VillageId == 3).ToString()),
+                new CsvExtraColumn<VillageInfo>("tags", village => village.VillageName + "-tag"),
+                new CsvExtraColumn<VillageInfo>("memo", village => null),
+            ];
+            string path = _temp.Combine("villages.csv");
+
+            CommonLib.WriteCsv(path, new List<VillageInfo> { CreateVillage() }, new VillageInfoMap(Player, extra));
+
+            string[] lines = File.ReadAllLines(path);
+            string[] header = lines[0].Split(',');
+            Assert.Equal(VillageInfoMap.ColumnCount + 3, header.Length);
+            Assert.Equal("total_hearts", header[VillageInfoMap.ColumnCount - 1]);
+            Assert.Equal(["favorite", "tags", "memo"], header[VillageInfoMap.ColumnCount..]);
+            // 値が null の列は空
+            Assert.Equal(["True", "Alpha-tag", ""], lines[1].Split(',')[VillageInfoMap.ColumnCount..]);
+        }
+
+        [Fact]
+        public void Constructor_NoExtraColumns_WritesFixedColumnsOnly()
+        {
+            string path = _temp.Combine("villages.csv");
+
+            CommonLib.WriteCsv(path, new List<VillageInfo> { CreateVillage() }, new VillageInfoMap(Player));
+
+            Assert.Equal(VillageInfoMap.ColumnCount, File.ReadAllLines(path)[0].Split(',').Length);
+        }
     }
 }
