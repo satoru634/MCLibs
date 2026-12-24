@@ -1131,7 +1131,49 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("", generations[TestMCA.ToUUIDString(WandererUUID)]);
         }
 
+        [Fact]
+        public async Task OutputVillagerListCSVForVillage_WithExtraColumns_WritesExtraColumns()
+        {
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = _temp.Combine("csv");
+            VillageInfo village = generator.VillageList.Single(v => v.VillageName == "Alpha");
+            var extra = new CsvExtraColumn<MCAVillagerInfo>("note", info => "note-" + info.Name);
+
+            generator.OutputVillagerListCSVForVillage(outputPath, village, [extra]);
+
+            string[] lines = File.ReadAllLines(Path.Combine(outputPath, generator.GetOutputFolderName(village), "all_villagers.csv"));
+            string[] header = lines[0].Split(',');
+            Assert.Equal("note", header[^1]);
+            int nameIndex = Array.IndexOf(header, "villager_name");
+            Assert.All(lines.Skip(1).Select(l => l.Split(',')), c => Assert.Equal("note-" + c[nameIndex], c[^1]));
+        }
+
+        [Fact]
+        public async Task OutputVillagerListCSV_WithExtraColumns_WritesExtraColumns()
+        {
+            using var generator = await CreateGeneratedAsync();
+            string outputPath = _temp.Combine("csv");
+
+            generator.OutputVillagerListCSV(outputPath, "Alpha", [new CsvExtraColumn<MCAVillagerInfo>("note", info => "x")]);
+
+            string[] lines = File.ReadAllLines(Path.Combine(outputPath, "Alpha", "all_villagers.csv"));
+            Assert.Equal("note", lines[0].Split(',')[^1]);
+            Assert.All(lines.Skip(1), l => Assert.EndsWith(",x", l));
+        }
+
         // ── OutputVillageInfo ─────────────────────────────────────────────────
+
+        [Fact]
+        public async Task OutputVillageInfo_WithExtraColumns_WritesExtraColumns()
+        {
+            using var generator = await CreateGeneratedAsync();
+
+            generator.OutputVillageInfo([new CsvExtraColumn<VillageInfo>("note", village => "note-" + village.VillageName)]);
+
+            string[] lines = File.ReadAllLines(Path.Combine(OutputBasePath, WorldName, "all_village_info.csv"));
+            Assert.Equal("note", lines[0].Split(',')[^1]);
+            Assert.EndsWith(",note-Alpha", lines[1]);
+        }
 
         [Fact]
         public async Task OutputVillageInfo_WritesVillages()

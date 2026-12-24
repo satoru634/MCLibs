@@ -13,9 +13,15 @@ namespace MCALib.Data
     /// </summary>
     /// <remarks>
     /// 既存の列（0〜12）は変えず、新しい列は末尾に足す。
+    /// 利用側が持つデータの列（<see cref="CsvExtraColumn{T}"/>）は、決まった列（<see cref="ColumnCount"/> 列）の後ろに足す。
     /// </remarks>
     public class VillageInfoMap : ClassMap<VillageInfo>
     {
+        /// <summary>
+        /// 決まった列の数（追加の列は、この番号から並ぶ）
+        /// </summary>
+        public const int ColumnCount = 20;
+
         /// <summary>
         /// コンストラクタ（総好感度の列はプレイヤーなし＝0 になる）
         /// </summary>
@@ -27,7 +33,8 @@ namespace MCALib.Data
         /// コンストラクタ
         /// </summary>
         /// <param name="playerUUID">総好感度の列に出力するプレイヤーのUUID</param>
-        public VillageInfoMap(string playerUUID)
+        /// <param name="extraColumns">決まった列の後ろに足す列（null なら足さない）</param>
+        public VillageInfoMap(string playerUUID, IEnumerable<CsvExtraColumn<VillageInfo>>? extraColumns = null)
         {
             Map(m => m.VillageName).Index(0).Name("village_name");
             Map(m => m.LeftTop.X).Index(1).Name("left_top_x");
@@ -49,6 +56,15 @@ namespace MCALib.Data
             Map().Index(17).Name("reputation").Convert((ConvertToStringArgs<object> args) => ((VillageInfo)args.Value).GetReputation(playerUUID).ToString());
             Map(m => m.HasRange).Index(18).Name("has_range");
             Map().Index(19).Name("total_hearts").Convert((ConvertToStringArgs<object> args) => ((VillageInfo)args.Value).GetTotalHearts(playerUUID).ToString());
+
+            // 利用側が持つデータの列は、決まった列の後ろに渡した順で足す
+            int index = ColumnCount;
+            foreach (CsvExtraColumn<VillageInfo> column in extraColumns ?? [])
+            {
+                Func<VillageInfo, string?> getValue = column.GetValue;
+                Map().Index(index).Name(column.Name).Convert((ConvertToStringArgs<object> args) => getValue((VillageInfo)args.Value) ?? "");
+                index++;
+            }
         }
     }
 }

@@ -510,9 +510,10 @@ namespace MCALib.Utils
         /// </remarks>
         /// <param name="outputBasePath">出力先のベースパス</param>
         /// <param name="villageName">村の名前</param>
-        public void OutputVillagerListCSV(string outputBasePath, string villageName)
+        /// <param name="extraColumns">決まった列の後ろに足す列（null なら足さない）</param>
+        public void OutputVillagerListCSV(string outputBasePath, string villageName, IEnumerable<CsvExtraColumn<MCAVillagerInfo>>? extraColumns = null)
         {
-            OutputVillagerListCSVTo(Path.Combine(outputBasePath, villageName), FindVillage(villageName));
+            OutputVillagerListCSVTo(Path.Combine(outputBasePath, villageName), FindVillage(villageName), extraColumns);
             return;
         }
 
@@ -527,9 +528,10 @@ namespace MCALib.Utils
         /// <remarks>
         /// 名前を受け取る <see cref="OutputVillagerListCSV"/> のオーバーロードにすると、null リテラルを渡す呼び出しがあいまいになるため、別の名前にしている。
         /// </remarks>
-        public void OutputVillagerListCSVForVillage(string outputBasePath, VillageInfo village)
+        /// <param name="extraColumns">決まった列の後ろに足す列（null なら足さない）</param>
+        public void OutputVillagerListCSVForVillage(string outputBasePath, VillageInfo village, IEnumerable<CsvExtraColumn<MCAVillagerInfo>>? extraColumns = null)
         {
-            OutputVillagerListCSVTo(Path.Combine(outputBasePath, GetOutputFolderName(village)), village);
+            OutputVillagerListCSVTo(Path.Combine(outputBasePath, GetOutputFolderName(village)), village, extraColumns);
             return;
         }
 
@@ -674,7 +676,8 @@ namespace MCALib.Utils
         /// </summary>
         /// <param name="outputDir">出力先のフォルダ（無ければ作る）</param>
         /// <param name="village">村（null なら村人は無い）</param>
-        private void OutputVillagerListCSVTo(string outputDir, VillageInfo? village)
+        /// <param name="extraColumns">決まった列の後ろに足す列（null なら足さない）</param>
+        private void OutputVillagerListCSVTo(string outputDir, VillageInfo? village, IEnumerable<CsvExtraColumn<MCAVillagerInfo>>? extraColumns)
         {
             // 出力先のディレクトリを作成
             if (!Directory.Exists(outputDir))
@@ -683,16 +686,17 @@ namespace MCALib.Utils
             }
 
             // 村人の情報をCSV形式で出力（世代は読み込んだ家系図から求める）
-            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), SelectVillagers(village), new MCAVillagerInfoMap(_playerUUID, FamilyTree));
+            CommonLib.WriteCsv(Path.Combine(outputDir, "all_villagers.csv"), SelectVillagers(village), new MCAVillagerInfoMap(_playerUUID, FamilyTree, extraColumns));
             return;
         }
 
         /// <summary>
         /// 全ての村の情報をCSV形式で出力する
         /// </summary>
-        public void OutputVillageInfo()
+        /// <param name="extraColumns">決まった列の後ろに足す列（null なら足さない）</param>
+        public void OutputVillageInfo(IEnumerable<CsvExtraColumn<VillageInfo>>? extraColumns = null)
         {
-            CommonLib.WriteCsv(Path.Combine(_outputBasePath, "all_village_info.csv"), VillageList, new VillageInfoMap(_playerUUID));
+            CommonLib.WriteCsv(Path.Combine(_outputBasePath, "all_village_info.csv"), VillageList, new VillageInfoMap(_playerUUID, extraColumns));
             return;
         }
 
