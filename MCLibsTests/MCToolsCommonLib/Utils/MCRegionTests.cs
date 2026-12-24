@@ -122,6 +122,94 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             Assert.Null(region.GetChunkData(0, 0));
         }
 
+        [Fact]
+        public void GetChunkData_BrokenCompressedData_ReturnsNull()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            TestRegion.CorruptChunk(path, 0, 0);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.Null(region.GetChunkData(0, 0));
+        }
+
+        // ── TryGetChunkData ───────────────────────────────────────────────────
+
+        [Fact]
+        public void TryGetChunkData_ZlibChunk_ReturnsTrueAndNbt()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)), (5, 3, 2, CreateChunkNbt(20)));
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.True(region.TryGetChunkData(5, 3, out NbtTag? chunk));
+            Assert.Equal(20, chunk?["Marker"].IntValue);
+        }
+
+        [Fact]
+        public void TryGetChunkData_EmptyChunk_ReturnsTrueAndNull()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.True(region.TryGetChunkData(1, 1, out NbtTag? chunk));
+            Assert.Null(chunk);
+        }
+
+        [Fact]
+        public void TryGetChunkData_GzipChunk_ReturnsFalse()
+        {
+            string path = CreateRegionFile((0, 0, 1, CreateChunkNbt(10)));
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.False(region.TryGetChunkData(0, 0, out NbtTag? chunk));
+            Assert.Null(chunk);
+        }
+
+        [Fact]
+        public void TryGetChunkData_BrokenCompressedData_ReturnsFalseAndOtherChunksAreReadable()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)), (1, 0, 2, CreateChunkNbt(20)));
+            TestRegion.CorruptChunk(path, 0, 0);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.False(region.TryGetChunkData(0, 0, out NbtTag? broken));
+            Assert.Null(broken);
+            Assert.True(region.TryGetChunkData(1, 0, out NbtTag? chunk));
+            Assert.Equal(20, chunk?["Marker"].IntValue);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(TestRegion.SectorSize)]     // データがファイルの外まである
+        public void TryGetChunkData_InvalidLength_ReturnsFalse(int length)
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            TestRegion.SetChunkLength(path, 0, 0, length);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.False(region.TryGetChunkData(0, 0, out _));
+        }
+
+        [Theory]
+        [InlineData(3, 1)]      // ファイルの外
+        [InlineData(1, 1)]      // ヘッダーの中
+        [InlineData(0, 1)]
+        public void TryGetChunkData_InvalidLocation_ReturnsFalse(int sectorOffset, int sectorCount)
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            TestRegion.SetLocation(path, 0, 0, sectorOffset, sectorCount);
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            Assert.False(region.TryGetChunkData(0, 0, out _));
+        }
+
         // ── ReadFile ──────────────────────────────────────────────────────────
 
         [Fact]

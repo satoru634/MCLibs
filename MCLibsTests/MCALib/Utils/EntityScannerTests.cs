@@ -193,6 +193,38 @@ namespace MCLibsTests.MCALib.Utils
             }
         }
 
+        [Fact]
+        public void Scan_BrokenChunkInRange_RecordsFileAndReadsOtherChunks()
+        {
+            CreateEntityFiles(
+                (0, 0, [Entity("minecraft:cow", (5, 70, 5))]),
+                (1, 0, [Entity("minecraft:pig", (20, 70, 5))]),
+                (-1, 0, [Entity("minecraft:sheep", (-0.4, 70, 5))]));
+            string path = Path.Combine(EntitiesDirectory, "r.0.0.mca");
+            TestRegion.CorruptChunk(path, 1, 0);
+
+            EntityScanResult result = ScanDefault();
+
+            // 壊れたチャンクのほかは読む（同じファイルのほかのチャンクと、ほかのファイル）
+            Assert.Equal(["minecraft:sheep", "minecraft:cow"], result.Entities.Select(e => e.Id));
+            Assert.Equal([path], result.FailedRegionFiles);
+        }
+
+        [Fact]
+        public void Scan_BrokenChunkOutOfRange_IsNotRecorded()
+        {
+            CreateEntityFiles(
+                (0, 0, [Entity("minecraft:cow", (5, 70, 5))]),
+                (5, 0, [Entity("minecraft:pig", (90, 70, 5))]));
+            TestRegion.CorruptChunk(Path.Combine(EntitiesDirectory, "r.0.0.mca"), 5, 0);
+
+            EntityScanResult result = ScanDefault();
+
+            // 範囲にかからないチャンクは読まない
+            Assert.Equal("minecraft:cow", Assert.Single(result.Entities).Id);
+            Assert.Empty(result.FailedRegionFiles);
+        }
+
         // ── 1体分の値 ────────────────────────────────────────────────────────
 
         [Fact]

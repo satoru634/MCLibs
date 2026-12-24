@@ -160,6 +160,67 @@ namespace MCToolsCommonLib.Utils
         }
 
         /// <summary>
+        /// 指定されたチャンクのデータをNBTフォーマットで取得する。<see cref="GetChunkData"/> と違い、チャンクが無いときと、チャンクはあるのに読めないときを区別する。
+        /// </summary>
+        /// <remarks>
+        /// 読めないのは、位置がヘッダーやファイルの外を指している・長さがファイルの外まである・ZLib 以外の圧縮形式（GZip・無圧縮・外部ファイル）・圧縮や NBT が壊れているときです。
+        /// </remarks>
+        /// <param name="chunkX">チャンクX座標</param>
+        /// <param name="chunkZ">チャンクZ座標</param>
+        /// <param name="chunkData">チャンクデータ(NBTフォーマット)。チャンクが無いとき・読めないときは null</param>
+        /// <returns>読めたとき・チャンクが無いときは true、チャンクはあるのに読めないときは false</returns>
+        public bool TryGetChunkData(int chunkX, int chunkZ, out NbtTag? chunkData)
+        {
+            chunkData = null;
+
+            // チャンクの位置を取得
+            (int offset, int sectors) location = GetChunkLocation(chunkX, chunkZ);
+            if (location == (0, 0))
+            {
+                return true;
+            }
+
+            // 先頭の2セクターはヘッダー（位置テーブルとタイムスタンプ）
+            if (location.offset < 2)
+            {
+                return false;
+            }
+
+            // 長さ(4バイト)と圧縮形式(1バイト)と、それに続くデータがファイルの中にあるか確認
+            long offset = (long)location.offset * 4096;
+            if (offset + 5 > _regionData.Length)
+            {
+                return false;
+            }
+
+            int length = GetDataLength((int)offset);
+            if ((length <= 1) || (offset + 4 + length > _regionData.Length))
+            {
+                return false;
+            }
+
+            _regionData.Seek(offset + 4, SeekOrigin.Begin);
+            if (_regionData.ReadByte() != 2)
+            {
+                return false;
+            }
+
+            NbtFile nbt = new NbtFile();
+            try
+            {
+                nbt.LoadFromBuffer(_regionData.GetBuffer(), (int)offset + 5, length - 1, NbtCompression.ZLib, null);
+            }
+            catch
+            {
+                // 圧縮・NBT の壊れ方によって例外の型が決まっていないため、すべて読めなかったものとして扱う
+                return false;
+            }
+
+            chunkData = nbt.RootTag;
+            return true;
+        }
+
+        /// <summary>
         /// 指定されたオフセットからチャンクのオフセットを取得する
         /// </summary>
         /// <param name="offset">オフセット</param>

@@ -79,7 +79,7 @@ namespace MCALib.Utils
         /// 箱の範囲にいるエンティティを読む。
         /// </summary>
         /// <remarks>
-        /// フォルダが無ければ、エンティティなしの結果を返す。開けない・壊れているリージョンファイルは <see cref="EntityScanResult.FailedRegionFiles"/> に入れて、ほかのファイルを読む
+        /// フォルダが無ければ、エンティティなしの結果を返す。開けない・壊れているリージョンファイル（範囲にかかるチャンクが1つでも読めないもの）は <see cref="EntityScanResult.FailedRegionFiles"/> に入れて、ほかのファイル・チャンクを読む
         /// （そのファイルで途中まで見つけたエンティティは結果に残る）。
         /// </remarks>
         /// <param name="entitiesDirectory">エンティティファイルのフォルダ</param>
@@ -104,11 +104,17 @@ namespace MCALib.Utils
             for (int i = 0; i < regionFiles.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                bool isCompleted;
                 try
                 {
-                    ScanRegionFile(regionFiles[i].path, regionFiles[i].regionPos, context);
+                    isCompleted = ScanRegionFile(regionFiles[i].path, regionFiles[i].regionPos, context);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+                {
+                    isCompleted = false;
+                }
+
+                if (!isCompleted)
                 {
                     context.FailedRegionFiles.Add(regionFiles[i].path);
                 }
@@ -184,13 +190,15 @@ namespace MCALib.Utils
         /// <param name="path">リージョンファイルのパス</param>
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="context">読み込みの状態</param>
-        private static void ScanRegionFile(string path, PointXZ regionPos, ScanContext context)
+        /// <returns>範囲にかかるチャンクをすべて読めたときは true。読めない（壊れている）チャンクがあったときは false（ほかのチャンクは読む）</returns>
+        private static bool ScanRegionFile(string path, PointXZ regionPos, ScanContext context)
         {
             int chunkMinX = FloorDiv(context.Min.X - 1, BlocksPerChunk);
             int chunkMaxX = FloorDiv(context.Max.X, BlocksPerChunk);
             int chunkMinZ = FloorDiv(context.Min.Z - 1, BlocksPerChunk);
             int chunkMaxZ = FloorDiv(context.Max.Z, BlocksPerChunk);
 
+            bool isCompleted = true;
             using MCRegion region = new MCRegion();
             region.ReadFile(path);
             for (int localX = 0; localX < ChunksPerRegion; localX++)
@@ -210,12 +218,17 @@ namespace MCALib.Utils
                     }
 
                     context.CancellationToken.ThrowIfCancellationRequested();
-                    NbtTag? chunk = region.GetChunkData(localX, localZ);
+                    if (!region.TryGetChunkData(localX, localZ, out NbtTag? chunk))
+                    {
+                        isCompleted = false;
+                        continue;
+                    }
+
                     AddEntities(NbtValueReader.GetList(chunk, "Entities"), null, null, 0, context);
                 }
             }
 
-            return;
+            return isCompleted;
         }
 
         /// <summary>

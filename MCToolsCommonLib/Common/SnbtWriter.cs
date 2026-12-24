@@ -121,11 +121,11 @@ namespace MCToolsCommonLib.Common
                     break;
 
                 case NbtFloat floatTag:
-                    builder.Append(FormatFloating(floatTag.Value.ToString("R", CultureInfo.InvariantCulture))).Append('f');
+                    builder.Append(FormatFloat(floatTag.Value)).Append('f');
                     break;
 
                 case NbtDouble doubleTag:
-                    builder.Append(FormatFloating(doubleTag.Value.ToString("R", CultureInfo.InvariantCulture))).Append('d');
+                    builder.Append(FormatDouble(doubleTag.Value)).Append('d');
                     break;
 
                 case NbtString stringTag:
@@ -222,17 +222,117 @@ namespace MCToolsCommonLib.Common
         }
 
         /// <summary>
-        /// 小数の文字列を、Minecraft と同じく整数に見えるときは <c>.0</c> を付けた形にする（例: <c>64</c> → <c>64.0</c>）。
+        /// float を、Minecraft（Java の <c>Float.toString</c>）と同じ形の文字列にする（接尾辞を除く）。
+        /// </summary>
+        /// <param name="value">値</param>
+        /// <returns>SNBT の小数（接尾辞を除く）</returns>
+        private static string FormatFloat(float value)
+        {
+            if (!float.IsFinite(value))
+            {
+                // 非数・無限大は Java と同じ NaN・Infinity・-Infinity
+                return value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            string twoDigits = value.ToString("E1", CultureInfo.InvariantCulture);
+            bool isTwoDigitsExact = float.Parse(twoDigits, NumberStyles.Float, CultureInfo.InvariantCulture) == value;
+            return FormatJavaStyle(value.ToString("R", CultureInfo.InvariantCulture), isTwoDigitsExact ? twoDigits : null);
+        }
+
+        /// <summary>
+        /// double を、Minecraft（Java の <c>Double.toString</c>）と同じ形の文字列にする（接尾辞を除く）。
+        /// </summary>
+        /// <param name="value">値</param>
+        /// <returns>SNBT の小数（接尾辞を除く）</returns>
+        private static string FormatDouble(double value)
+        {
+            if (!double.IsFinite(value))
+            {
+                // 非数・無限大は Java と同じ NaN・Infinity・-Infinity
+                return value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            string twoDigits = value.ToString("E1", CultureInfo.InvariantCulture);
+            bool isTwoDigitsExact = double.Parse(twoDigits, NumberStyles.Float, CultureInfo.InvariantCulture) == value;
+            return FormatJavaStyle(value.ToString("R", CultureInfo.InvariantCulture), isTwoDigitsExact ? twoDigits : null);
+        }
+
+        /// <summary>
+        /// 往復できる最短の桁の小数を、Java の <c>Double.toString</c>・<c>Float.toString</c> の形にする。
         /// </summary>
         /// <remarks>
-        /// 指数の形（<c>1E-05</c>）と、非数・無限大（<c>NaN</c>・<c>Infinity</c>。Minecraft も同じ文字で書く）はそのままにする。
+        /// <list type="bullet">
+        /// <item>10<sup>-3</sup> 以上 10<sup>7</sup> 未満は、指数を使わずに書き、小数点の後に1桁以上書く（<c>64.0</c>・<c>0.001</c>・<c>1234567.0</c>）。</item>
+        /// <item>それ以外は、仮数部の小数点の後に1桁以上書き、指数には <c>+</c> も先頭の0も付けない（<c>1.0E-5</c>・<c>1.0E20</c>・<c>1.2345678E7</c>）。0 は <c>0.0</c>・<c>-0.0</c>。</item>
+        /// <item>最短の桁が1桁のときは、Java（JDK 19 以降の規則）と同じく、値に近い2桁の小数があればそれを使う（<c>4.9E-324</c>）。</item>
+        /// </list>
+        /// Minecraft 1.20.1 が動く Java 17 の <c>Double.toString</c> には、まれに最短より長い桁を出す不具合（JDK 19 で修正）があり、そのときだけ桁が合いません。どちらの形も、読み込むと同じ値になります。
         /// </remarks>
-        /// <param name="text">往復できる形（<c>R</c>）の小数の文字列</param>
-        /// <returns>SNBT の小数（接尾辞を除く）</returns>
-        private static string FormatFloating(string text)
+        /// <param name="shortest">往復できる最短の桁の文字列（<c>R</c>。有限の値）</param>
+        /// <param name="twoDigits">有効数字2桁の文字列（<c>E1</c>）。読み込むと元の値になるときだけ渡し、それ以外は null</param>
+        /// <returns>Java の形の小数</returns>
+        private static string FormatJavaStyle(string shortest, string? twoDigits)
         {
-            bool isIntegral = text.All(c => char.IsAsciiDigit(c) || (c == '-'));
-            return isIntegral ? text + ".0" : text;
+            (bool isNegative, string digits, int exponent) = ParseDecimal(shortest);
+            if ((digits.Length == 1) && (twoDigits != null))
+            {
+                (_, digits, exponent) = ParseDecimal(twoDigits);
+            }
+
+            string sign = isNegative ? "-" : "";
+            if (digits.Length == 0)
+            {
+                return sign + "0.0";
+            }
+
+            if ((exponent >= -3) && (exponent < 7))
+            {
+                if (exponent < 0)
+                {
+                    return sign + "0." + new string('0', -exponent - 1) + digits;
+                }
+
+                int integerLength = exponent + 1;
+                if (digits.Length <= integerLength)
+                {
+                    return sign + digits.PadRight(integerLength, '0') + ".0";
+                }
+
+                return sign + digits[..integerLength] + "." + digits[integerLength..];
+            }
+
+            string fraction = (digits.Length > 1) ? digits[1..] : "0";
+            return sign + digits[0] + "." + fraction + "E" + exponent.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// 小数の文字列（<c>-12.5</c>・<c>1E-05</c>・<c>4.9E-324</c> の形）を、符号・有効数字・指数に分ける。
+        /// </summary>
+        /// <param name="text">小数の文字列（有限の値。小数点は <c>.</c>）</param>
+        /// <returns>負か・有効数字（先頭と末尾の0を除く。値が0なら空）・指数（値 = 有効数字の1桁目の後に小数点を置いた数 × 10<sup>指数</sup>）</returns>
+        private static (bool isNegative, string digits, int exponent) ParseDecimal(string text)
+        {
+            bool isNegative = text.StartsWith('-');
+            string body = isNegative ? text[1..] : text;
+
+            int exponent = 0;
+            int exponentIndex = body.IndexOfAny(['E', 'e']);
+            if (exponentIndex >= 0)
+            {
+                exponent = int.Parse(body[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+                body = body[..exponentIndex];
+            }
+
+            int pointIndex = body.IndexOf('.');
+            string integerPart = (pointIndex >= 0) ? body[..pointIndex] : body;
+            string fractionPart = (pointIndex >= 0) ? body[(pointIndex + 1)..] : "";
+
+            string digits = integerPart + fractionPart;
+            exponent += integerPart.Length - 1;
+            int leadingZeros = digits.Length - digits.TrimStart('0').Length;
+            digits = digits[leadingZeros..].TrimEnd('0');
+            exponent -= leadingZeros;
+            return (isNegative, digits, exponent);
         }
     }
 }

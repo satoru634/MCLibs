@@ -29,7 +29,7 @@ MCLibs.sln
 | | `SnbtWriter` | NBT を SNBT（文字列で書いた NBT）にする（fNbt には SNBT を書き出す機能が無いため）。書き方は Minecraft 1.20 の `/data get` の出力に合わせる（「SNBT の書き方」の節）。`WriteList` は NBT の一覧を、1行に1つの SNBT のリストとして書く |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
-| | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得 |
+| | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得。`GetChunkData` はチャンクが無いときも読めないときも null、`TryGetChunkData` は読めない（壊れている・ZLib 以外の圧縮形式）ときに false を返して区別する |
 | | `ModCollector`、`ResourcePackInfo` | MOD jar・リソースパックの収集と検索。`ModCollector.GetModVersion(名前空間)` で MOD のバージョンを返す |
 | | `ConvertJsonValue` | JSON 値（`object`）を int/double/string に変換 |
 
@@ -125,14 +125,14 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - **範囲の判定**：村人の読み込み（`SelectVillagers`）と同じく、`Pos` を四捨五入した整数が、X・Y・Z とも範囲の両端を含む内側にあるかで決めます。`ScanVillageAsync` は村の範囲（`LeftTop`～`RightBottom`）を使い、範囲が無い村はエンティティなしです。
 - **乗り物**：`Passengers` を、乗り物の種類を問わず入れ子までたどります（深さ `MaxPassengerDepth`＝64 まで）。乗客も自分の座標で判定し、乗り物の ID・UUID を持ちます。乗り物も範囲にいれば `Vehicle` でたどれます。乗り物の NBT には乗客が入ったままなので、SNBT で出すときは `Vehicle` が null のものだけを出せば重なりません。
 - **名前**：MCA の村人は村人の名前（`villagerName`。古い形式は C 形式にそろえてから読む）、それ以外と名前の無い MCA の村人は `CustomName`（JSON のテキスト）を `JsonTextComponent` で文字にしたものです。
-- **失敗**：座標が読めないエンティティは数えて（`SkippedEntityCount`）読み飛ばし、乗客はたどります。開けない・壊れているリージョンファイルは `FailedRegionFiles` に入れて、ほかのファイルを読みます。
+- **失敗**：座標が読めないエンティティは数えて（`SkippedEntityCount`）読み飛ばし、乗客はたどります。開けないリージョンファイルと、範囲にかかるチャンクが1つでも読めない（`MCRegion.TryGetChunkData` が false）リージョンファイルは `FailedRegionFiles` に入れて、ほかのファイル・チャンクを読みます（読めたチャンクのエンティティは結果に入ります）。範囲にかからないチャンクは読まないので、壊れていても入りません。
 - **進捗・キャンセル**：リージョンファイルを1つ読むごとと、終わったときに `IProgress<ProgressInfo>` へ知らせます。キャンセルはチャンクを1つ読むごとに確かめ、`OperationCanceledException` を投げます。`ScanAsync`・`ScanVillageAsync` は別のスレッドで読みます。
 
 ## SNBT の書き方（`SnbtWriter`）
 
 Minecraft 1.20 の `StringTagVisitor`（`/data get` の出力）と同じ形で書きます。
 
-- 数値の接尾辞は byte `b`・short `s`・long `L`・float `f`・double `d`（int は無し）。byte は符号付き（fNbt の `NbtByte` は符号なしなので、255 は `-1b`）。小数は往復できる形で、整数に見えるときは `.0` を付けます（`64.0d`。指数の形 `1E-05d`・`NaNd` はそのまま）。表示言語・地域によらず小数点は `.` です。
+- 数値の接尾辞は byte `b`・short `s`・long `L`・float `f`・double `d`（int は無し）。byte は符号付き（fNbt の `NbtByte` は符号なしなので、255 は `-1b`）。小数は Java の `Double.toString`・`Float.toString` と同じ形です。往復できる最短の桁で、10<sup>-3</sup> 以上 10<sup>7</sup> 未満は指数を使わずに小数点の後に1桁以上（`64.0d`・`0.001d`）、それ以外は指数の形（`1.0E-5d`・`1.0E20d`。指数に `+` と先頭の0を付けない）にします。最短が1桁のときは Java と同じく、値に近い2桁があればそれを使います（`4.9E-324d`）。非数・無限大は `NaNd`・`Infinityd`・`-Infinityd` です。表示言語・地域によらず小数点は `.` です。Minecraft 1.20.1 が動く Java 17 の `Double.toString` は、まれに最短より長い桁を出す（JDK 19 で直った不具合）ので、そのときだけ桁が合いません（どちらも読むと同じ値）。
 - 配列は `[B;1B,-1B]`・`[I;1,2]`・`[L;1L,2L]`、compound は `{キー:値,キー:値}`、リストは `[値,値]` で、空白を入れません。compound のキーの順は fNbt の順です。
 - キーは英数字と `_`・`-`・`.`・`+` だけならそのまま書き、それ以外は `"` で囲みます。文字列はいつも `"` で囲み、`\` と `"` だけをエスケープします。改行などの制御文字はそのまま書きます（Minecraft 1.20 の SNBT の読み込みはほかのエスケープを受け付けないため）。そのため、改行を含む文字列があると、`WriteList` の出力の1体が複数の行になります。
 
