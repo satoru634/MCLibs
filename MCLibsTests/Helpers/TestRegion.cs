@@ -53,6 +53,64 @@ namespace MCLibsTests.Helpers
         }
 
         /// <summary>
+        /// チャンクの圧縮データを壊す（長さと圧縮形式はそのままで、データの先頭を 0xFF で上書きする）。
+        /// </summary>
+        /// <param name="path">リージョンファイルのパス</param>
+        /// <param name="x">チャンク座標 X（リージョン内 0～31）</param>
+        /// <param name="z">チャンク座標 Z（リージョン内 0～31）</param>
+        public static void CorruptChunk(string path, int x, int z)
+        {
+            byte[] region = File.ReadAllBytes(path);
+            int dataOffset = ReadSectorOffset(region, x, z) * SectorSize + 5;
+            for (int i = 0; i < 16; i++)
+            {
+                region[dataOffset + i] = 0xFF;
+            }
+
+            File.WriteAllBytes(path, region);
+        }
+
+        /// <summary>
+        /// チャンクの長さ（圧縮形式の1バイトを含む）を書き換える。
+        /// </summary>
+        /// <param name="path">リージョンファイルのパス</param>
+        /// <param name="x">チャンク座標 X（リージョン内 0～31）</param>
+        /// <param name="z">チャンク座標 Z（リージョン内 0～31）</param>
+        /// <param name="length">長さ</param>
+        public static void SetChunkLength(string path, int x, int z, int length)
+        {
+            byte[] region = File.ReadAllBytes(path);
+            WriteBigEndian(region, ReadSectorOffset(region, x, z) * SectorSize, length, 4);
+            File.WriteAllBytes(path, region);
+        }
+
+        /// <summary>
+        /// 位置テーブルの、チャンクの位置（セクター）とセクター数を書き換える。
+        /// </summary>
+        /// <param name="path">リージョンファイルのパス</param>
+        /// <param name="x">チャンク座標 X（リージョン内 0～31）</param>
+        /// <param name="z">チャンク座標 Z（リージョン内 0～31）</param>
+        /// <param name="sectorOffset">位置（セクター）</param>
+        /// <param name="sectorCount">セクター数</param>
+        public static void SetLocation(string path, int x, int z, int sectorOffset, int sectorCount)
+        {
+            byte[] region = File.ReadAllBytes(path);
+            int index = 4 * (x + z * 32);
+            WriteBigEndian(region, index, sectorOffset, 3);
+            region[index + 3] = (byte)sectorCount;
+            File.WriteAllBytes(path, region);
+        }
+
+        /// <summary>
+        /// 位置テーブルから、チャンクの位置（セクター）を読む。
+        /// </summary>
+        private static int ReadSectorOffset(byte[] region, int x, int z)
+        {
+            int index = 4 * (x + z * 32);
+            return (region[index] << 16) | (region[index + 1] << 8) | region[index + 2];
+        }
+
+        /// <summary>
         /// 値をビッグエンディアンで書き込む。
         /// </summary>
         private static void WriteBigEndian(byte[] buffer, int offset, int value, int length)

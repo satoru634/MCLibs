@@ -50,7 +50,7 @@ MCModelRenderer と MCALib は MCToolsCommonLib を `ProjectReference` で参照
 | `TestMinecraft` | `.minecraft` 構成（`versions/` の jar・バージョン JSON、`assets/indexes`、`assets/objects`）の作成 |
 | `TestJson` | JSON 文字列を `object`（`JsonElement`）に変換する。モデル系クラスのコンストラクタ引数の作成に使う |
 | `StaThread` | 処理を新しい STA スレッドで実行して終わるまで待ち、例外を呼び出し元に投げ直す（WPF の要素を使うテスト用） |
-| `TestRegion` | リージョンファイル（.mca）の作成。チャンクごとに座標・圧縮形式・NBT を指定する |
+| `TestRegion` | リージョンファイル（.mca）の作成。チャンクごとに座標・圧縮形式・NBT を指定する。壊れたチャンクを作る `CorruptChunk`（圧縮データを壊す）・`SetChunkLength`・`SetLocation` もある |
 | `TestSnbt` | テストの中だけで使う簡単な SNBT の読み込み（`SnbtWriter` が書く形だけを読む）と、2つの NBT が同じであることの確認（`AssertEqual`）。書き出した SNBT を読み戻して確かめるのに使う |
 | `TestMCA` | MCA Reborn のダミー jar（mods.toml・カラーマップ・スキン用テクスチャ。`CreateModJar` は mods.toml の `version` と、ほかのエントリも足せる）、`level.dat`、`mca_villages.dat`、村人のエンティティ NBT、エンティティのチャンク NBT の作成。村人の NBT は A 形式（`CreateVillagerNbt`）・B 形式（`CreateTransitionalVillagerNbt`）・C 形式（`CreateV1VillagerNbt`）で作れ、3つとも同じ村人を表す（A・B 形式を変換すると C 形式と同じ値になる）。村人の装備（`HandItems`・`ArmorItems`）は空のスロットで作る。`CreateItemNbt` で 1.20.1 の形式のアイテムの NBT を作れる。`CreateLevelDat` は Minecraft のバージョン（`Data.Version.Name`）も書ける。村は `CreateVillagesDat` に名前・住民・建物の範囲の組を渡すと、村 ID 1 からの連番・建物の種類 `house` で作る。`CreateVillageNbt`（村1件。ID・建物の種類も指定できる）と `CreateReputationNbt`（`reputation`）で作った NBT を渡すこともできる。家系図は `CreateFamilyTreeMemberNbt`（1人分）で作った NBT を `CreateFamilyTreeDat` に渡して `data/MCA-FamilyTree.dat` を作る |
 | `MCAStringsCultureScope`、`MCAStringsCultureCollection` | テスト中だけ `MCAStrings.Culture`（MCALib の表示言語）を切り替えて戻す。表示言語は静的な状態のため、切り替えるテストクラスには `[Collection(MCAStringsCultureCollection.Name)]` を付けて並列実行しない。日本語の文言を確かめるテストは、既定（未指定＝日本語）を前提にしてよい |
