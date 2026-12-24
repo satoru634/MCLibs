@@ -7,6 +7,7 @@
 - `BlockModelLoarder`（Loader ではない）、`ExsistsItemID`、`AddTexureImages`、`GetMincraftPath`
 - `ResourcePackInfo.cs` の名前空間は `MCToolsCommonLib.Util`（他は `MCToolsCommonLib.Utils`）
 - `CommonLib` などの静的メソッドは `static public` の順で宣言されています。新規追加時も合わせてください。
+- fNbt（パッケージ `MiNET.fnbt` 1.0.22）の long の配列 `NbtLongArray` は、ほかの型と違い名前空間 `fNbt.Tags` にあります（`using fNbt.Tags;` が要る）。また `NbtByte.Value` は符号なし（`byte`）ですが、Minecraft の byte は符号付きです（`SnbtWriter` は `sbyte` にして書く）。
 - MCALib: `MCAVillagerInfo.RecordResidenceVillageName` の引数名は `regident`（resident ではない）。`VillagerInfoGenerator` はこのメソッドを使わず、住民リスト（`_residentVillages`）から村の名前を設定します。
 
 ## MCALib（MCA Reborn）の前提

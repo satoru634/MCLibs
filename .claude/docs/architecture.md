@@ -26,6 +26,7 @@ MCLibs.sln
 | | `NbtValueReader` | NBT の compound から値を読む補助。キーが無いとき・型が違うときは例外にせず既定値を返す。数値は型（byte〜double）を問わず読み、Minecraft と同じ規則で変換する。小数（`GetFloat`・`GetDouble`）の NaN・無限大は既定値にする（JSON に書けないため） |
 | | `IItemStackReader`、`TagItemStackReader`、`ItemStackReaders` | アイテムの NBT を `ItemStackInfo` にする読み取り。形式は Minecraft のバージョンで変わるので、`ItemStackReaders.ForMinecraftVersion` で選ぶ。今は 1.20.4 までの形式（`id`・`Count`・`tag`）の `TagItemStackReader` だけ。空のスロット（`{}`・空気・個数 0 以下）は null |
 | | `JsonTextComponent` | Minecraft の JSON テキスト（アイテムの名前など）を、装飾を除いた文字列にする |
+| | `SnbtWriter` | NBT を SNBT（文字列で書いた NBT）にする（fNbt には SNBT を書き出す機能が無いため）。書き方は Minecraft 1.20 の `/data get` の出力に合わせる（「SNBT の書き方」の節）。`WriteList` は NBT の一覧を、1行に1つの SNBT のリストとして書く |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
 | | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得 |
@@ -60,8 +61,10 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前。プレリリース・ビルドメタデータは英数字と `-` の空でない識別子だけを受け付ける）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版、`LayeredSkin`（7.6.28-beta.1）はスキンの顔と髪の構成が変わった最初の版 |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`。村の `reputation` から求める MCA の計算）・配り切れていない好感度（`UnspentHearts`）・住民の好感度の合計（`ResidentHearts`。`VillagerInfoGenerator` が村人から集計する）と、その2つを足した総好感度（`GetTotalHearts`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
+| | `ScannedEntity`、`EntityScanResult` | `EntityScanner` が見つけたエンティティ1体（ID・UUID・名前・座標・乗り物の ID と UUID・乗り物・NBT そのもの）と、読み込みの結果（エンティティの一覧・座標が読めず読み飛ばした数・開けなかったリージョンファイル） |
 | | `MCAVillagerInfoMap`、`VillageInfoMap`、`CsvExtraColumn<T>` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`、`generation`）は末尾にある。`generation`（世代）は、コンストラクタに家系図（`FamilyTree`）を渡したときだけ値を出す（`VillagerInfoGenerator` は読み込んだ家系図を渡す。家系図にいない村人は空）。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range`・`total_hearts` を足した（`reputation` は MCA の計算、`total_hearts` は住民の好感度の合計＋配り切れていない好感度）。どちらも、利用側が持つデータの列（`CsvExtraColumn<T>`。列の名前と、1行のデータから値を求める処理）をコンストラクタに渡すと、決まった列（`ColumnCount` 列。村人 43・村 20）の後ろに渡した順で足す（値が null なら空） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、家系図の読み込み（`FamilyTree`）、村・村人の検索、CSV・スキンの出力。`IDisposable` |
+| | `EntityScanner` | エンティティファイルから、箱の範囲（村の範囲など）にいるすべてのエンティティを読む（「エンティティの読み込み」の節） |
 | | `VillagerSkinGenerator` | 村人の 64x64 のスキン画像を作る。組み立ては jar のバージョンに合った方式（`ISkinComposer`）に任せる（`CreateComposer`）。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
 | | `ISkinComposer`、`LegacySkinComposer`、`LayeredSkinComposer` | スキンの組み立て方式。`LegacySkinComposer` は 7.6.28-beta.1 より前の jar の方式（素体 → 目 → 髪 → 服）、`LayeredSkinComposer` はそれ以降の jar の方式（MCA 7.7.3 の `SkinExporter` の移植。肌 → 顔 → 服 → 髪の層） |
 | | `SkinTextureSource` | スキンのテクスチャ（名前空間で MCA の jar・リソースパック・Immersive Library を切り替える）とカラーマップを引く。テクスチャがあるかの確認（`Exists`・`TryGetTexture`）と、顔の一覧（jar の `assets/mca/eyes/normal.json`）の読み込み（`ReadFaceTextures`）もできる。どの組み立て方式からも使う。`IDisposable` |
@@ -113,6 +116,25 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
   - 村の名前はセーブデータの値なので、まずフォルダ名に使える形にします。ファイル名に使えない文字（パスの区切り文字など）は `_` にし、末尾の `.` と空白を取り除き、空になれば `_`、予約名（`CON`・`nul.txt` など）は先頭に `_` を付けます。`..` などで出力先の外に出ることはありません。以下の「名前」は変換後の名前です。
   - 名前がほかの村と重ならない村は、村の名前です。
   - 重なる村は `<名前>_<村 ID>` です。村 ID が同じ名前の村の中で重なる・無い（`NoVillageId`）とき、またはほかの村のフォルダ名と重なるときは、`<名前>_index<VillageList での位置>` にします（それも重なれば後ろに `_2`、`_3`… を付ける）。
+
+## エンティティの読み込み（`EntityScanner`）
+
+村人の読み込み（`VillagerInfoGenerator`）とは別に、箱の範囲にいるすべてのエンティティを読みます。結果は保存しません（キャッシュを作らない）。MCACivilRegistryTool のエンティティの一覧（村の範囲のエンティティ）に使います。
+
+- **読むファイル**：渡したフォルダ（読み込んでいるディメンションの `entities`）の `r.<X>.<Z>.mca` のうち、範囲にかかるリージョンファイルの、範囲にかかるチャンクだけを読みます。判定に使う座標は四捨五入するので、最小の側は1ブロック広げて探します（例えば X が 511.5 のエンティティはリージョン 0 にいるが、512 として判定する）。フォルダが無ければエンティティなしです。
+- **範囲の判定**：村人の読み込み（`SelectVillagers`）と同じく、`Pos` を四捨五入した整数が、X・Y・Z とも範囲の両端を含む内側にあるかで決めます。`ScanVillageAsync` は村の範囲（`LeftTop`～`RightBottom`）を使い、範囲が無い村はエンティティなしです。
+- **乗り物**：`Passengers` を、乗り物の種類を問わず入れ子までたどります（深さ `MaxPassengerDepth`＝64 まで）。乗客も自分の座標で判定し、乗り物の ID・UUID を持ちます。乗り物も範囲にいれば `Vehicle` でたどれます。乗り物の NBT には乗客が入ったままなので、SNBT で出すときは `Vehicle` が null のものだけを出せば重なりません。
+- **名前**：MCA の村人は村人の名前（`villagerName`。古い形式は C 形式にそろえてから読む）、それ以外と名前の無い MCA の村人は `CustomName`（JSON のテキスト）を `JsonTextComponent` で文字にしたものです。
+- **失敗**：座標が読めないエンティティは数えて（`SkippedEntityCount`）読み飛ばし、乗客はたどります。開けない・壊れているリージョンファイルは `FailedRegionFiles` に入れて、ほかのファイルを読みます。
+- **進捗・キャンセル**：リージョンファイルを1つ読むごとと、終わったときに `IProgress<ProgressInfo>` へ知らせます。キャンセルはチャンクを1つ読むごとに確かめ、`OperationCanceledException` を投げます。`ScanAsync`・`ScanVillageAsync` は別のスレッドで読みます。
+
+## SNBT の書き方（`SnbtWriter`）
+
+Minecraft 1.20 の `StringTagVisitor`（`/data get` の出力）と同じ形で書きます。
+
+- 数値の接尾辞は byte `b`・short `s`・long `L`・float `f`・double `d`（int は無し）。byte は符号付き（fNbt の `NbtByte` は符号なしなので、255 は `-1b`）。小数は往復できる形で、整数に見えるときは `.0` を付けます（`64.0d`。指数の形 `1E-05d`・`NaNd` はそのまま）。表示言語・地域によらず小数点は `.` です。
+- 配列は `[B;1B,-1B]`・`[I;1,2]`・`[L;1L,2L]`、compound は `{キー:値,キー:値}`、リストは `[値,値]` で、空白を入れません。compound のキーの順は fNbt の順です。
+- キーは英数字と `_`・`-`・`.`・`+` だけならそのまま書き、それ以外は `"` で囲みます。文字列はいつも `"` で囲み、`\` と `"` だけをエスケープします。改行などの制御文字はそのまま書きます（Minecraft 1.20 の SNBT の読み込みはほかのエスケープを受け付けないため）。そのため、改行を含む文字列があると、`WriteList` の出力の1体が複数の行になります。
 
 ## MCA のデータの形式の変換（`McaFormatDetector`・`McaEntityNormalizer`）
 
