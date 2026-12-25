@@ -307,16 +307,51 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
         }
 
         [Fact]
-        public void ReadFile_DoesNotBlockWritingOrDeletingByOtherProcess()
+        public void ReadFile_AfterReading_ClosesFile()
         {
-            // 読んだ後はファイルを閉じている
             string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
             using var region = new MCRegion();
             region.ReadFile(path);
 
+            // 閉じていなければ、共有なしでは開けない
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+            }
+
+            File.Delete(path);
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
+        public void OpenRead_WhileReading_OtherProcessCanWrite()
+        {
+            // 開いたまま（読み込み中）に、ほかのプロセスが書き込みできる形で開いて書ける
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            using FileStream reader = MCRegion.OpenRead(path);
+            Assert.False(reader.CanWrite);
+
+            using (var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                writer.Seek(0, SeekOrigin.End);
+                writer.Write(new byte[4096]);
+            }
+
+            Assert.Equal(File.ReadAllBytes(path).Length, reader.Length);
+        }
+
+        [Fact]
+        public void OpenRead_WhileReading_OtherProcessCanDelete()
+        {
+            // 開いたまま（読み込み中）に、ほかのプロセスが削除できる。開いている側はそのまま読み続けられる
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            byte[] expected = File.ReadAllBytes(path);
+            using FileStream reader = MCRegion.OpenRead(path);
+
             File.Delete(path);
 
-            Assert.False(File.Exists(path));
+            var actual = new MemoryStream();
+            reader.CopyTo(actual);
+            Assert.Equal(expected, actual.ToArray());
         }
 
         [Fact]

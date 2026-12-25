@@ -85,13 +85,23 @@ namespace MCToolsCommonLib.Utils
         /// <param name="regionPath">リージョンファイルパス</param>
         public void ReadFile(string regionPath)
         {
-            using (FileStream fs = new FileStream(regionPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (FileStream fs = OpenRead(regionPath))
             {
                 fs.CopyTo(_regionData);
                 _regionData.Seek(0, SeekOrigin.Begin);
             }
 
             return;
+        }
+
+        /// <summary>
+        /// リージョンファイルを、読み込み専用で、ほかのプロセスの読み書き・削除を妨げない形で開く（<see cref="ReadFile"/> が使う）
+        /// </summary>
+        /// <param name="regionPath">リージョンファイルパス</param>
+        /// <returns>開いたファイル</returns>
+        static internal FileStream OpenRead(string regionPath)
+        {
+            return new FileStream(regionPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         }
 
         /// <summary>
