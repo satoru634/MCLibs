@@ -288,6 +288,28 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
+        /// エンティティの表示名を取得する（jar の言語ファイルの entity.&lt;名前空間&gt;.&lt;名前&gt;）。
+        /// </summary>
+        /// <remarks>
+        /// <see cref="GetItemName"/> と同じく、初めての名前空間では jar を開くので、時間がかかることがある。
+        /// </remarks>
+        /// <param name="entityId">エンティティ ID（例: minecraft:iron_golem）</param>
+        /// <param name="languageCode">言語コード（ja_jp など）</param>
+        /// <returns>表示名。ID の形が正しくない・jar や言語キーが無いときは null</returns>
+        /// <exception cref="ObjectDisposedException">破棄した後に呼んだ</exception>
+        public string? GetEntityName(string entityId, string languageCode)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!TryParseId(entityId, out string nameSpace, out string path))
+            {
+                return null;
+            }
+
+            SyncCacheGeneration();
+            return GetNameLoader(nameSpace)?.GetTranslation($"entity.{nameSpace}.{path.Replace('/', '.')}", languageCode);
+        }
+
+        /// <summary>
         /// 破棄する。作り終えていないアイコンは作らず、結果を null にする。
         /// </summary>
         /// <remarks>

@@ -29,7 +29,7 @@ MCLibs.sln
 | | `SnbtWriter` | NBT を SNBT（文字列で書いた NBT）にする（fNbt には SNBT を書き出す機能が無いため）。書き方は Minecraft 1.20 の `/data get` の出力に合わせる（「SNBT の書き方」の節）。`WriteList` は NBT の一覧を、1行に1つの SNBT のリストとして書く |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
-| | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得。`GetChunkData` はチャンクが無いときも読めないときも null、`TryGetChunkData` は読めない（ヘッダーが途中で切れている・位置や長さが割り当てられたセクターやファイルの外を指す・ZLib 以外の圧縮形式・圧縮や NBT が壊れている）ときに false を返して区別する。0 バイトのファイルは Minecraft と同じく空のリージョン |
+| | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得。`ReadFile` は読み込み専用で開き、ほかのプロセスの読み書き・削除を妨げない（Minecraft がワールドを開いている間も読める）。`GetChunkData` はチャンクが無いときも読めないときも null、`TryGetChunkData` は読めない（ヘッダーが途中で切れている・位置や長さが割り当てられたセクターやファイルの外を指す・ZLib 以外の圧縮形式・圧縮や NBT が壊れている）ときに false を返して区別する。0 バイトのファイルは Minecraft と同じく空のリージョン |
 | | `ModCollector`、`ResourcePackInfo` | MOD jar・リソースパックの収集と検索。`ModCollector.GetModVersion(名前空間)` で MOD のバージョンを返す |
 | | `ConvertJsonValue` | JSON 値（`object`）を int/double/string に変換 |
 
@@ -243,6 +243,6 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 - `ClearCacheAsync` は、先に頼まれた処理が終わってから、キャッシュのフォルダとその下のフォルダの PNG ファイルを消す（ほかの大きさのアイコンも消す）。jar の中身（アイテムの一覧・表示名・追加した MOD）を読み直すよう、覚えている結果と読み込み部品（モデル・表示名・`ModCollector`）も捨てる。
   - キャッシュを消した回数をすべてのインスタンスで共有し、ほかのインスタンスは次にアイコンや表示名を頼まれたときに回数の違いに気づいて、同じように捨てる（同じフォルダを使うインスタンスが、消えたファイルのパスを返さないため）。読み込み部品は jar を開いたままにしないので、捨てる前でも jar を差し替えられる。消す処理を待ち行列に入れてから回数を増やすので、回数の違いに気づいたインスタンスのアイコンの処理は、必ず消した後に行われる。消す処理は、その前にインスタンスを破棄しても行う。
 - 読み込みと描画は、すべてのインスタンスで共有する1本の STA スレッド（バックグラウンド）で、頼まれた順に行う（`BlockingCollection` の待ち行列）。描画の部品はアイコンの大きさごとに1つだけ作る（作れなければ、その大きさのブロックのアイコンは作らない）。1つのアイテムで例外になったときは、そのアイテムだけ null にする。
-- `GetItemName`・`GetEnchantmentName` は、名前空間の jar の `JarLoader.GetTranslation` で `item.<ns>.<名前>`（無ければ `block.<ns>.<名前>`）・`enchantment.<ns>.<名前>` を引く（呼んだスレッドで動く）。
+- `GetItemName`・`GetEnchantmentName`・`GetEntityName` は、名前空間の jar の `JarLoader.GetTranslation` で `item.<ns>.<名前>`（無ければ `block.<ns>.<名前>`）・`enchantment.<ns>.<名前>`・`entity.<ns>.<名前>` を引く（呼んだスレッドで動く）。
 - `Dispose` の後に作り終えていない処理は、作らずに null にする。モデルの読み込み部品は、アイコンを作るスレッドで破棄する。
 - 1.20.1 のバニラの jar では、言語ファイルにある ID 1401 個のうち 1175 個のアイコンを作れた（1個あたり約 100 ms。ほとんどがモデルの読み込み）。作れない 226 個は、ほとんどがアイテムではないブロック（壁の看板・植木鉢の花・作物など）と、`builtin/entity` のアイテム。作者の環境の MOD（名前空間ごとに先頭 15 個、942 個）では 722 個を作れた。

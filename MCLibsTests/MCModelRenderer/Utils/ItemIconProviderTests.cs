@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using MCLibsTests.Helpers;
 using MCModelRenderer.Utils;
 using OpenCvSharp;
@@ -41,7 +41,8 @@ namespace MCLibsTests.MCModelRenderer.Utils
                       "block.minecraft.stone": "Stone",
                       "block.minecraft.wheat": "Wheat Crops",
                       "item.minecraft.wheat": "Wheat",
-                      "enchantment.minecraft.sharpness": "Sharpness"
+                      "enchantment.minecraft.sharpness": "Sharpness",
+                      "entity.minecraft.iron_golem": "Iron Golem"
                     }
                     """);
 
@@ -89,8 +90,8 @@ namespace MCLibsTests.MCModelRenderer.Utils
             TestZip.Create(Path.Combine(_modsPath, "testmod.jar"), zip =>
             {
                 zip.AddText("META-INF/mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"testmod\"\n");
-                zip.AddText("assets/testmod/lang/en_us.json", """{ "item.testmod.gem": "Gem", "block.testmod.box": "Box" }""");
-                zip.AddText("assets/testmod/lang/ja_jp.json", """{ "item.testmod.gem": "宝石" }""");
+                zip.AddText("assets/testmod/lang/en_us.json", """{ "item.testmod.gem": "Gem", "block.testmod.box": "Box", "entity.testmod.golem": "Golem" }""");
+                zip.AddText("assets/testmod/lang/ja_jp.json", """{ "item.testmod.gem": "宝石", "entity.testmod.golem": "ゴーレム" }""");
 
                 // 親はバニラ（名前空間の無い item/generated、minecraft:block/cube_all）
                 zip.AddText("assets/testmod/models/item/gem.json",
@@ -517,6 +518,22 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal(expected, provider.GetEnchantmentName(enchantmentId, "en_us"));
         }
 
+        [Theory]
+        [InlineData("minecraft:iron_golem", "en_us", "Iron Golem")]
+        [InlineData("iron_golem", "en_us", "Iron Golem")]
+        [InlineData("testmod:golem", "ja_jp", "ゴーレム")]
+        [InlineData("testmod:golem", "fr_fr", "Golem")]           // 選んだ言語に無ければ en_us
+        [InlineData("minecraft:apple", "en_us", null)]            // アイテムの名前は使わない
+        [InlineData("minecraft:unknown", "en_us", null)]
+        [InlineData("othermod:golem", "en_us", null)]
+        [InlineData("Bad Id", "en_us", null)]
+        public void GetEntityName_ReturnsTranslation(string entityId, string languageCode, string? expected)
+        {
+            using var provider = CreateProvider();
+
+            Assert.Equal(expected, provider.GetEntityName(entityId, languageCode));
+        }
+
         [Fact]
         public void GetItemName_AfterDispose_Throws()
         {
@@ -525,6 +542,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             Assert.Throws<ObjectDisposedException>(() => provider.GetItemName("minecraft:apple", "en_us"));
             Assert.Throws<ObjectDisposedException>(() => provider.GetEnchantmentName("minecraft:sharpness", "en_us"));
+            Assert.Throws<ObjectDisposedException>(() => provider.GetEntityName("minecraft:iron_golem", "en_us"));
         }
 
         // ── Dispose ───────────────────────────────────────────────────────────

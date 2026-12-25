@@ -79,10 +79,13 @@ namespace MCToolsCommonLib.Utils
         /// <summary>
         /// 指定されたパスのリージョンファイルを読み込む
         /// </summary>
+        /// <remarks>
+        /// 読み込み専用で開き、ほかのプロセスの読み書き・削除を妨げない（Minecraft がワールドを開いていて、リージョンファイルを書き込みできる形で開いているときも読める）。
+        /// </remarks>
         /// <param name="regionPath">リージョンファイルパス</param>
         public void ReadFile(string regionPath)
         {
-            using (FileStream fs = new FileStream(regionPath, FileMode.Open))
+            using (FileStream fs = new FileStream(regionPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 fs.CopyTo(_regionData);
                 _regionData.Seek(0, SeekOrigin.Begin);

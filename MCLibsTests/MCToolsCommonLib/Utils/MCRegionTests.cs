@@ -274,6 +274,61 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             Assert.Throws<FileNotFoundException>(() => region.ReadFile(_temp.Combine("none.mca")));
         }
 
+        [Fact]
+        public void ReadFile_OpenedForWritingByOtherProcess_CanRead()
+        {
+            // Minecraft はワールドを開いている間、リージョンファイルを書き込みできる形で開いている（ほかの読み書きは妨げない）
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            using var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            using var region = new MCRegion();
+
+            region.ReadFile(path);
+
+            Assert.Equal(10, region.GetChunkData(0, 0)?["Marker"].IntValue);
+        }
+
+        [Fact]
+        public void ReadFile_ReadOnlyFile_CanRead()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            try
+            {
+                using var region = new MCRegion();
+
+                region.ReadFile(path);
+
+                Assert.Equal(10, region.GetChunkData(0, 0)?["Marker"].IntValue);
+            }
+            finally
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+            }
+        }
+
+        [Fact]
+        public void ReadFile_DoesNotBlockWritingOrDeletingByOtherProcess()
+        {
+            // 読んだ後はファイルを閉じている
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            using var region = new MCRegion();
+            region.ReadFile(path);
+
+            File.Delete(path);
+
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
+        public void ReadFile_LockedByOtherProcess_ThrowsIOException()
+        {
+            string path = CreateRegionFile((0, 0, 2, CreateChunkNbt(10)));
+            using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            using var region = new MCRegion();
+
+            Assert.Throws<IOException>(() => region.ReadFile(path));
+        }
+
         // ── Dispose ───────────────────────────────────────────────────────────
 
         [Fact]
