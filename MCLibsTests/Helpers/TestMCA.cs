@@ -479,6 +479,29 @@ namespace MCLibsTests.Helpers
         }
 
         /// <summary>
+        /// &lt;savePath&gt;/data/mca_civil_registry_&lt;村 ID&gt;.dat（出来事の記録）を作成する。
+        /// </summary>
+        /// <param name="savePath">ワールドのセーブデータのパス</param>
+        /// <param name="villageId">村 ID</param>
+        /// <param name="entries">記録の JSON テキスト（新しい順）</param>
+        /// <returns>作成したファイルのパス</returns>
+        public static string CreateCivilRegistryDat(string savePath, int villageId, params string[] entries)
+        {
+            var list = new NbtList("entries", NbtTagType.String);
+            foreach (string entry in entries)
+            {
+                list.Add(new NbtString(entry));
+            }
+
+            var root = new NbtCompound("") { new NbtCompound("data") { list }, new NbtInt("DataVersion", 3465) };
+            string dataPath = Path.Combine(savePath, "data");
+            Directory.CreateDirectory(dataPath);
+            string path = Path.Combine(dataPath, $"mca_civil_registry_{villageId}.dat");
+            new NbtFile(root).SaveToFile(path, NbtCompression.GZip);
+            return path;
+        }
+
+        /// <summary>
         /// int 4つの UUID を文字列に変換する。
         /// </summary>
         public static string ToUUIDString(int[] uuid)

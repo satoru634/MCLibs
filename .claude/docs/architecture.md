@@ -25,7 +25,7 @@ MCLibs.sln
 | | `Setting<T>` | JSON 設定ファイルの読み書き |
 | | `NbtValueReader` | NBT の compound から値を読む補助。キーが無いとき・型が違うときは例外にせず既定値を返す。数値は型（byte〜double）を問わず読み、Minecraft と同じ規則で変換する。小数（`GetFloat`・`GetDouble`）の NaN・無限大は既定値にする（JSON に書けないため） |
 | | `IItemStackReader`、`TagItemStackReader`、`ItemStackReaders` | アイテムの NBT を `ItemStackInfo` にする読み取り。形式は Minecraft のバージョンで変わるので、`ItemStackReaders.ForMinecraftVersion` で選ぶ。今は 1.20.4 までの形式（`id`・`Count`・`tag`）の `TagItemStackReader` だけ。空のスロット（`{}`・空気・個数 0 以下）は null |
-| | `JsonTextComponent` | Minecraft の JSON テキスト（アイテムの名前など）を、装飾を除いた文字列にする |
+| | `JsonTextComponent`、`TextTemplatePart` | Minecraft の JSON テキスト（アイテムの名前など）を、装飾を除いた文字列にする。翻訳キーを引く処理を渡すと、訳して引数（`with`）も埋め込む。`SplitTemplate` は翻訳文（`%1$s` など）を文字と引数の部分に分ける |
 | | `SnbtWriter` | NBT を SNBT（文字列で書いた NBT）にする（fNbt には SNBT を書き出す機能が無いため）。書き方は Minecraft 1.20 の `/data get` の出力に合わせる（「SNBT の書き方」の節）。`WriteList` は NBT の一覧を、1行に1つの SNBT のリストとして書く |
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
@@ -58,6 +58,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
 | | `FamilyTree`、`FamilyTreeMember`、`McaRelationshipState` | 家系図（`data/MCA-FamilyTree.dat`）。`FamilyTree.Load` で読み（ファイル・フォルダが無ければ空の家系図、開けなければ `IOException`・`UnauthorizedAccessException`、NBT として読めなければ `InvalidDataException`。無いかどうかは開いてみて決める。`File.Exists` はアクセスを拒否されたときも false を返すため）、UUID で人（`FamilyTreeMember`：名前・性別の値・プレイヤーか・死亡しているか・父・母・配偶者・結婚の状態・子ども）を引く。父・母・配偶者・子ども・兄弟姉妹（親の一方が同じ人を含む。MCA の `siblings()` と同じ）・孫を返す。架空の親の判定（`IsGeneratedParent`）と世代（`GetGeneration`。数える親がいなければ第1世代、いれば親の世代の大きいほう＋1。全員分を初めて呼ばれたときにまとめて求める）も返す。相手が家系図に無いときは除く（MCA の家系図の画面と同じ）。UUID は小文字にそろえ、0 の UUID は「いない」（空文字）にする。結婚の状態・性別の範囲外の値は、MCA と同じく未婚・未設定にする |
+| | `CivilRegistry`、`CivilRegistryEntry`、`CivilRegistryEventKind`、`CivilRegistryPerson`、`CivilRegistryTextPart` | 村の出来事の記録（`data/mca_civil_registry_<村 ID>.dat`）と、その1件・種類（結婚・出生・死亡・その他）・名前が出てくる人・文の部分（「出来事の記録」の節） |
 | | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前。プレリリース・ビルドメタデータは英数字と `-` の空でない識別子だけを受け付ける）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版、`LayeredSkin`（7.6.28-beta.1）はスキンの顔と髪の構成が変わった最初の版 |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
 | | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`。村の `reputation` から求める MCA の計算）・配り切れていない好感度（`UnspentHearts`）・住民の好感度の合計（`ResidentHearts`。`VillagerInfoGenerator` が村人から集計する）と、その2つを足した総好感度（`GetTotalHearts`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
@@ -65,6 +66,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `MCAVillagerInfoMap`、`VillageInfoMap`、`CsvExtraColumn<T>` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`、`generation`）は末尾にある。`generation`（世代）は、コンストラクタに家系図（`FamilyTree`）を渡したときだけ値を出す（`VillagerInfoGenerator` は読み込んだ家系図を渡す。家系図にいない村人は空）。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range`・`total_hearts` を足した（`reputation` は MCA の計算、`total_hearts` は住民の好感度の合計＋配り切れていない好感度）。どちらも、利用側が持つデータの列（`CsvExtraColumn<T>`。列の名前と、1行のデータから値を求める処理）をコンストラクタに渡すと、決まった列（`ColumnCount` 列。村人 43・村 20）の後ろに渡した順で足す（値が null なら空） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、家系図の読み込み（`FamilyTree`）、村・村人の検索、CSV・スキンの出力。`IDisposable` |
 | | `EntityScanner` | エンティティファイルから、箱の範囲（村の範囲など）にいるすべてのエンティティを読む（「エンティティの読み込み」の節） |
+| | `CivilRegistryTranslator` | 出来事の記録を、MCA の jar とバニラの jar の言語ファイルで表示言語の文にする |
 | | `VillagerSkinGenerator` | 村人の 64x64 のスキン画像を作る。組み立ては jar のバージョンに合った方式（`ISkinComposer`）に任せる（`CreateComposer`）。PNG 出力と顔サムネイル（`BitmapSource`）の生成。`IDisposable` |
 | | `ISkinComposer`、`LegacySkinComposer`、`LayeredSkinComposer` | スキンの組み立て方式。`LegacySkinComposer` は 7.6.28-beta.1 より前の jar の方式（素体 → 目 → 髪 → 服）、`LayeredSkinComposer` はそれ以降の jar の方式（MCA 7.7.3 の `SkinExporter` の移植。肌 → 顔 → 服 → 髪の層） |
 | | `SkinTextureSource` | スキンのテクスチャ（名前空間で MCA の jar・リソースパック・Immersive Library を切り替える）とカラーマップを引く。テクスチャがあるかの確認（`Exists`・`TryGetTexture`）と、顔の一覧（jar の `assets/mca/eyes/normal.json`）の読み込み（`ReadFaceTextures`）もできる。どの組み立て方式からも使う。`IDisposable` |
@@ -127,6 +129,13 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - **名前**：MCA の村人は村人の名前（`villagerName`。古い形式は C 形式にそろえてから読む）、それ以外と名前の無い MCA の村人は `CustomName`（JSON のテキスト）を `JsonTextComponent` で文字にしたものです。
 - **失敗**：座標が読めないエンティティは数えて（`SkippedEntityCount`）読み飛ばし、乗客はたどります。開けないリージョンファイルと、範囲にかかるチャンクが1つでも読めない（`MCRegion.TryGetChunkData` が false）リージョンファイルは `FailedRegionFiles` に入れて、ほかのファイル・チャンクを読みます（読めたチャンクのエンティティは結果に入ります）。範囲にかからないチャンクは読まないので、壊れていても入りません。
 - **進捗・キャンセル**：リージョンファイルを1つ読むごとと、終わったときに `IProgress<ProgressInfo>` へ知らせます。キャンセルはチャンクを1つ読むごとに確かめ、`OperationCanceledException` を投げます。`ScanAsync`・`ScanVillageAsync` は別のスレッドで読みます。
+
+## 出来事の記録（`CivilRegistry`）
+
+1. **読み込み**：`CivilRegistry.Load(worldPath, villageId)` が `<worldPath>/data/mca_civil_registry_<村 ID>.dat` を読みます。`worldPath` はワールドのフォルダ（`level.dat` のある場所）で、ディメンションのフォルダではありません。ファイルが無い・村 ID が `NoVillageId` のときは空の記録、読めないときの例外は `FamilyTree.Load` と同じです。
+2. **順番**：`Entries` はファイルの順のままで、新しい順です。
+3. **種類と人**：`CivilRegistryEntry` は翻訳キーから種類（`Kind`）を決め、引数から人（`People`。名前と、あれば UUID）を読みます。翻訳キーの引数（名前の無いモブの種類・道具）は人として扱いません。JSON として読めない記録も捨てず、「その他」にして文字列をそのまま出します。
+4. **文**：`CivilRegistryTranslator` が表示言語（`MCAStrings.Culture`）で文にします。`GetText` は1つの文字列、`GetParts` は名前とそれ以外に分けた部分です（利用側で名前をリンクにするため）。訳が無いときは「`<翻訳キー> (<名前>, <名前>)`」にします。バニラの jar は `JarLoader` で渡します（バージョンも渡す。英語以外の訳をアセットから探すため）。
 
 ## SNBT の書き方（`SnbtWriter`）
 
