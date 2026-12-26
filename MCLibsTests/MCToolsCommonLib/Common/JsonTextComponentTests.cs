@@ -44,5 +44,75 @@ namespace MCLibsTests.MCToolsCommonLib.Common
 
             Assert.Equal("", JsonTextComponent.ToPlainText(json));
         }
+
+        // ── 翻訳 ─────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// テスト用の翻訳
+        /// </summary>
+        private static string? Translate(string key)
+        {
+            return key switch
+            {
+                "greet" => "%1$sと%2$s",
+                "reverse" => "%2$s < %1$s",
+                "order" => "%s, %s",
+                "percent" => "100%% %s",
+                "mob" => "ゾンビ",
+                _ => null,
+            };
+        }
+
+        [Theory]
+        [InlineData("{\"translate\":\"greet\",\"with\":[{\"text\":\"A\"},\"B\"]}", "AとB")]
+        [InlineData("{\"translate\":\"reverse\",\"with\":[\"A\",\"B\"]}", "B < A")]
+        [InlineData("{\"translate\":\"order\",\"with\":[\"A\",\"B\"]}", "A, B")]
+        [InlineData("{\"translate\":\"percent\",\"with\":[\"A\"]}", "100% A")]
+        [InlineData("{\"translate\":\"greet\",\"with\":[\"A\",{\"translate\":\"mob\"}],\"extra\":[\"！\"]}", "Aとゾンビ！")]
+        [InlineData("{\"translate\":\"greet\",\"with\":[\"%2$s\",\"%s\"]}", "%2$sと%s")] // 引数の中の % は埋め込みとして扱わない
+        [InlineData("{\"translate\":\"greet\",\"with\":[\"A\"]}", "Aと%2$s")] // 引数が足りない
+        [InlineData("{\"translate\":\"none\",\"fallback\":\"<%s>\",\"with\":[\"A\"]}", "<A>")]
+        [InlineData("{\"translate\":\"none\"}", "none")]
+        [InlineData("{\"translate\":\"no%sne\",\"with\":[\"A\",\"B\"]}", "no%sne (A, B)")]
+        [InlineData("{\"translate\":\"greet\",\"with\":\"broken\"}", "%1$sと%2$s")]
+        [InlineData("{\"text\":\"A\"}", "A")]
+        [InlineData("not json", "")]
+        public void ToPlainText_WithTranslate_FormatsArguments(string json, string expected)
+        {
+            Assert.Equal(expected, JsonTextComponent.ToPlainText(json, Translate));
+        }
+
+        [Fact]
+        public void ToPlainText_WithTranslateNestedTooDeep_DoesNotThrow()
+        {
+            string json = string.Concat(Enumerable.Repeat("{\"translate\":\"percent\",\"with\":[", 1000)) + "1" + string.Concat(Enumerable.Repeat("]}", 1000));
+
+            Assert.Equal("", JsonTextComponent.ToPlainText(json, Translate));
+        }
+
+        [Fact]
+        public void SplitTemplate_SeparatesTextAndArguments()
+        {
+            Assert.Equal(
+                [new TextTemplatePart("", 1), new TextTemplatePart(" 50% ", null), new TextTemplatePart("", 0), new TextTemplatePart("!", null)],
+                JsonTextComponent.SplitTemplate("%2$s 50%% %s!", 2));
+        }
+
+        [Theory]
+        [InlineData("%0$s")]
+        [InlineData("%3$s")]
+        [InlineData("%99999999999$s")]
+        [InlineData("%d")]
+        [InlineData("50%")]
+        public void SplitTemplate_InvalidPlaceholder_IsKeptAsText(string template)
+        {
+            Assert.Equal([new TextTemplatePart(template, null)], JsonTextComponent.SplitTemplate(template, 2));
+        }
+
+        [Fact]
+        public void SplitTemplate_Empty_ReturnsNoParts()
+        {
+            Assert.Empty(JsonTextComponent.SplitTemplate("", 0));
+        }
     }
 }
