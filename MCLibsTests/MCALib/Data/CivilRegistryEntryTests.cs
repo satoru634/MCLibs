@@ -100,15 +100,16 @@ namespace MCLibsTests.MCALib.Data
         [InlineData("null", "null")]
         [InlineData("\"plain\"", "plain")]
         [InlineData("{\"text\":\"plain\"}", "plain")]
-        [InlineData("{\"translate\":5}", "5")]
+        [InlineData("{\"text\":\"plain\",\"translate\":\"events.marry\",\"with\":[\"A\",\"B\"]}", "plain")] // text が本文になり、翻訳キーは使われない
         public void NoTranslationKey_IsOtherAndShowsText(string json, string expected)
         {
             var entry = new CivilRegistryEntry(json);
 
             Assert.Equal(json, entry.Json);
+            Assert.Equal("", entry.TranslationKey);
             Assert.Equal(CivilRegistryEventKind.Other, entry.Kind);
             Assert.Empty(entry.People);
-            Assert.Equal(expected, entry.GetText(_ => null));
+            Assert.Equal(expected, entry.GetText(Translate));
         }
 
         [Theory]

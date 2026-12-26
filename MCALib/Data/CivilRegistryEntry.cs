@@ -42,7 +42,7 @@ namespace MCALib.Data
         public string Json { get; }
 
         /// <summary>
-        /// 翻訳キー（例: events.marry。無いときは空）
+        /// 翻訳キー（例: events.marry。無いとき・<c>text</c> が本文になるときは空）
         /// </summary>
         public string TranslationKey { get; }
 
@@ -65,9 +65,9 @@ namespace MCALib.Data
             ArgumentNullException.ThrowIfNull(json);
             Json = json;
             _root = Parse(json);
-            TranslationKey = GetString(_root, "translate");
+            TranslationKey = (_root is JsonElement element) ? JsonTextComponent.GetTranslationKey(element) : "";
             Kind = GetKind(TranslationKey);
-            _argumentPeople = (_root is JsonElement root) ? JsonTextComponent.GetArguments(root).Select(ReadPerson).ToList() : [];
+            _argumentPeople = ((_root is JsonElement root) && (TranslationKey.Length > 0)) ? JsonTextComponent.GetArguments(root).Select(ReadPerson).ToList() : [];
             People = _argumentPeople.OfType<CivilRegistryPerson>().ToList();
         }
 
@@ -111,7 +111,7 @@ namespace MCALib.Data
             List<CivilRegistryTextPart> parts = new List<CivilRegistryTextPart>();
             if (_root is JsonElement root)
             {
-                if ((TranslationKey.Length > 0) && (JsonTextComponent.GetTemplate(root, translate) is string template))
+                if (JsonTextComponent.GetTemplate(root, translate) is string template)
                 {
                     AddTranslatedParts(parts, root, template, translate);
                 }

@@ -85,6 +85,19 @@ namespace MCToolsCommonLib.Common
         }
 
         /// <summary>
+        /// 本文として使われる翻訳キー（<c>translate</c>）を取得する。
+        /// </summary>
+        /// <remarks>
+        /// <c>text</c> があるときは、Minecraft と同じく <c>text</c> が本文になり、翻訳キーは使われないので、空文字を返す。
+        /// </remarks>
+        /// <param name="element">要素</param>
+        /// <returns>翻訳キー（無い・使われないときは空文字）</returns>
+        public static string GetTranslationKey(JsonElement element)
+        {
+            return (element.ValueKind == JsonValueKind.Object) && !TryGetString(element, "text", out _) && TryGetString(element, "translate", out string key) ? key : "";
+        }
+
+        /// <summary>
         /// 翻訳キーを持つオブジェクトの翻訳文（引数を埋め込む前の文）を決める。
         /// </summary>
         /// <remarks>
@@ -93,11 +106,12 @@ namespace MCToolsCommonLib.Common
         /// </remarks>
         /// <param name="element">オブジェクトの要素</param>
         /// <param name="translate">翻訳キーから翻訳文を引く処理</param>
-        /// <returns>翻訳文。翻訳キーが無ければ null</returns>
+        /// <returns>翻訳文。翻訳キーが無い・使われない（<see cref="GetTranslationKey"/> が空）ときは null</returns>
         public static string? GetTemplate(JsonElement element, Func<string, string?> translate)
         {
             ArgumentNullException.ThrowIfNull(translate);
-            if ((element.ValueKind != JsonValueKind.Object) || !TryGetString(element, "translate", out string key))
+            string key = GetTranslationKey(element);
+            if (key.Length == 0)
             {
                 return null;
             }

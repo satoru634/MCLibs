@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MCToolsCommonLib.Common;
 
 namespace MCLibsTests.MCToolsCommonLib.Common
@@ -80,6 +81,21 @@ namespace MCLibsTests.MCToolsCommonLib.Common
         public void ToPlainText_WithTranslate_FormatsArguments(string json, string expected)
         {
             Assert.Equal(expected, JsonTextComponent.ToPlainText(json, Translate));
+        }
+
+        [Theory]
+        [InlineData("{\"translate\":\"greet\"}", "greet")]
+        [InlineData("{\"text\":\"A\",\"translate\":\"greet\"}", "")]
+        [InlineData("{\"text\":\"\",\"translate\":\"greet\"}", "")]
+        [InlineData("{\"text\":{},\"translate\":\"greet\"}", "greet")] // 文字にできない text は、ToPlainText と同じく無いものとする
+        [InlineData("{\"text\":\"A\"}", "")]
+        [InlineData("\"greet\"", "")]
+        public void GetTranslationKey_TextHasPriority(string json, string expected)
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+
+            Assert.Equal(expected, JsonTextComponent.GetTranslationKey(document.RootElement));
+            Assert.Equal(expected.Length > 0, JsonTextComponent.GetTemplate(document.RootElement, Translate) != null);
         }
 
         [Fact]
