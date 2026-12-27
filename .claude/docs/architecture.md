@@ -108,6 +108,8 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - `FindVillageForTargetRange(PointRange)`: 村の範囲（`LeftTop`～`RightBottom` の矩形）が検索範囲の円と重なる村を、中心までの距離が近い順に返します（XZ 平面のみ。同じ距離の村は `VillageList` の順。範囲が無い村は含めない）。
 - `SelectVillagers(village)`: 住民リストでその村（`VillageList` の要素。名前ではなく村そのもので比べる）に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します（範囲が無い村では、住民リストの村人だけ）。
 - `FindListingVillage(villager)`: 村人がどの村の `SelectVillagers` に入るかを返します（住民リストに登録されていればその村、されていなければ範囲内にいる最初の村。どちらでもなければ null）。家族を村人一覧で選ぶときに使います。
+- `FindResidentVillage(villager)`: 村人が住民リストに登録されている村を返します（範囲内にいるだけの村人は null）。村の範囲の内外は `VillageInfo.IsInRange(point)` で調べます（両端を含む。範囲が無い村は false）。
+- `HasHome(villager)`: 村人に家（ベッド）があるかを返します。村人自身の記憶（`Brain.memories` の `minecraft:home`。`MCAVillagerInfo.HasHomeMemory`）か、どれかの村の `residentHomes`（`VillageInfo.ResidentHomeUuids`）にあれば true です。
 - `FindVillager(uuid)`: UUID（大文字・小文字は区別しない）で読み込んだ村人を返します。同じ UUID の村人が重なれば先の村人です。
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。総好感度の列は `level.dat` のプレイヤーの値です。
 - CSV を出すメソッド（`OutputVillageInfo`・`OutputVillagerListCSV`・`OutputVillagerListCSVForVillage`）は、省略できる引数 `extraColumns` で追加の列（`CsvExtraColumn<T>`）を受け取り、末尾に足します（MCACivilRegistryTool がメモ・☆・タグを出すのに使う）。

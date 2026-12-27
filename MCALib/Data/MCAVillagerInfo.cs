@@ -102,6 +102,14 @@ namespace MCALib.Data
         public string ResidenceVillageName { get; set; }
 
         /// <summary>
+        /// 村人自身が家（ベッド）を覚えているか（<c>Brain.memories</c> の <c>minecraft:home</c>）
+        /// </summary>
+        /// <remarks>
+        /// 村の側の家の記録（<see cref="VillageInfo.ResidentHomeUuids"/>）も合わせて調べるときは、<see cref="Utils.VillagerInfoGenerator.HasHome"/> を使う。
+        /// </remarks>
+        public bool HasHomeMemory { get; set; }
+
+        /// <summary>
         /// 性格の ID（例: "mca:friendly"）
         /// </summary>
         public string PersonalityId { get; set; }
@@ -173,6 +181,7 @@ namespace MCALib.Data
             ProfessionLevel = 0;
             Traded = false;
             VillageId = CommonDefine.NoVillageId;
+            HasHomeMemory = false;
             ResidenceVillageName = "-";
             PersonalityId = CommonDefine.UnassignedPersonalityId;
             PersonalitySourceName = "";
@@ -202,6 +211,7 @@ namespace MCALib.Data
             ProfessionLevel = info.ProfessionLevel;
             Traded = info.Traded;
             VillageId = info.VillageId;
+            HasHomeMemory = info.HasHomeMemory;
             ResidenceVillageName = info.ResidenceVillageName;
             PersonalityId = info.PersonalityId;
             PersonalitySourceName = info.PersonalitySourceName;
@@ -411,6 +421,7 @@ namespace MCALib.Data
             InfectionProgress = NbtValueReader.GetFloat(data, "InfectionProgress");
             Traded = NbtValueReader.GetInt(data, "Xp") > 0;
             VillageId = NbtValueReader.GetInt(data, "HomeVillage", CommonDefine.NoVillageId);
+            HasHomeMemory = ReadHasHomeMemory(data);
 
             // 村人の職業 ID とレベルを取得（表示名は Profession で表示言語に合わせて求める）
             NbtCompound? villagerData = NbtValueReader.GetCompound(data, "VillagerData");
@@ -428,6 +439,18 @@ namespace MCALib.Data
             // 村人のスキンに関する情報を取得
             Appearance = new VillagerAppearance(data);
             return;
+        }
+
+        /// <summary>
+        /// 家（ベッド）の記憶があるかを読む（<c>Brain.memories."minecraft:home".value.pos</c> が 3 要素の整数配列か）。
+        /// </summary>
+        /// <param name="data">C 形式の村人の NBT</param>
+        /// <returns>家の位置を覚えていれば true</returns>
+        private static bool ReadHasHomeMemory(NbtCompound data)
+        {
+            NbtCompound? memories = NbtValueReader.GetCompound(NbtValueReader.GetCompound(data, "Brain"), "memories");
+            NbtCompound? home = NbtValueReader.GetCompound(NbtValueReader.GetCompound(memories, "minecraft:home"), "value");
+            return NbtValueReader.GetIntArray(home, "pos").Length == 3;
         }
 
         /// <summary>

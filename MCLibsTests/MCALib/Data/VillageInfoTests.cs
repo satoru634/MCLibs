@@ -312,6 +312,43 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(0, info.GetReputation(""));
         }
 
+        // ── 家の登録・範囲 ────────────────────────────────────────────────────
+
+        [Fact]
+        public void Constructor_ResidentHomes_SetsUuidsIgnoringCase()
+        {
+            NbtCompound village = CreateVillage();
+            Assert.Empty(new VillageInfo(village).ResidentHomeUuids);
+            village.Add(new NbtCompound("residentHomes") { new NbtLong(PlayerA, 1) });
+
+            var info = new VillageInfo(village);
+
+            Assert.Single(info.ResidentHomeUuids);
+            Assert.Contains(PlayerA.ToUpperInvariant(), info.ResidentHomeUuids);
+        }
+
+        [Theory]
+        [InlineData(0, 60, -5, true)]
+        [InlineData(10, 70, 5, true)]
+        [InlineData(-1, 65, 0, false)]
+        [InlineData(11, 65, 0, false)]
+        [InlineData(5, 59, 0, false)]
+        [InlineData(5, 71, 0, false)]
+        [InlineData(5, 65, -6, false)]
+        [InlineData(5, 65, 6, false)]
+        public void IsInRange_IncludesBothEnds(int x, int y, int z, bool expected)
+        {
+            var info = new VillageInfo { LeftTop = new Point3D(0, 60, -5), RightBottom = new Point3D(10, 70, 5) };
+
+            Assert.Equal(expected, info.IsInRange(new Point3D(x, y, z)));
+        }
+
+        [Fact]
+        public void IsInRange_NoRange_ReturnsFalse()
+        {
+            Assert.False(new VillageInfo { HasRange = false }.IsInRange(new Point3D()));
+        }
+
         // ── そのほか ──────────────────────────────────────────────────────────
 
         [Fact]

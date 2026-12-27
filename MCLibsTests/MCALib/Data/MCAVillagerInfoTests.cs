@@ -285,6 +285,40 @@ namespace MCLibsTests.MCALib.Data
             Assert.Equal(2, info.Nicknames.Count);
         }
 
+        [Theory]
+        [InlineData(null, false)]
+        [InlineData(new int[0], false)]
+        [InlineData(new[] { 1, 64, 2 }, true)]
+        public void Constructor_HomeMemory_SetsHasHomeMemory(int[]? pos, bool expected)
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("Brain");
+            var memories = new NbtCompound("memories") { new NbtCompound("minecraft:last_slept") { new NbtLong("value", 1) } };
+            if (pos != null)
+            {
+                memories.Add(new NbtCompound("minecraft:home")
+                {
+                    new NbtCompound("value") { new NbtIntArray("pos", pos), new NbtString("dimension", "minecraft:overworld") },
+                });
+            }
+
+            entity.Add(new NbtCompound("Brain") { memories });
+
+            var info = Create(entity);
+
+            Assert.Equal(expected, info.HasHomeMemory);
+            Assert.Equal(expected, new MCAVillagerInfo(info).HasHomeMemory);
+        }
+
+        [Fact]
+        public void Constructor_NoBrain_HasNoHomeMemory()
+        {
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("Brain");
+
+            Assert.False(Create(entity).HasHomeMemory);
+        }
+
         [Fact]
         public void Constructor_LegacyBuildings_SetsVillageId()
         {

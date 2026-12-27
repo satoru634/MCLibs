@@ -88,6 +88,11 @@ namespace MCALib.Data
         public int Beds { get; set; }
 
         /// <summary>
+        /// 村に家（ベッド）が登録されている村人の UUID（<c>residentHomes</c> のキー。大文字・小文字は区別しない）
+        /// </summary>
+        public HashSet<string> ResidentHomeUuids { get; set; }
+
+        /// <summary>
         /// 建物の種類（<c>buildings[].type</c>）ごとの数
         /// </summary>
         public Dictionary<string, int> BuildingCounts { get; set; }
@@ -137,6 +142,7 @@ namespace MCALib.Data
             GuardRate = "0.00%";
             ResidentCount = 0;
             Beds = 0;
+            ResidentHomeUuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             BuildingCounts = new Dictionary<string, int>();
             Reputation = new Dictionary<string, int>();
             UnspentHearts = new Dictionary<string, int>();
@@ -156,6 +162,7 @@ namespace MCALib.Data
             VillageName = NbtValueReader.GetString(village, "name");
             ResidentCount = NbtValueReader.GetCompound(village, "residentNames")?.Count ?? 0;
             Beds = NbtValueReader.GetInt(village, "beds");
+            ResidentHomeUuids.UnionWith(NbtValueReader.GetCompound(village, "residentHomes")?.Names.OfType<string>() ?? []);
 
             // 建物は compound の要素だけを数える（文字列などの要素は建物にしない）
             List<NbtCompound> buildings = NbtValueReader.GetList(village, "buildings")?.OfType<NbtCompound>().ToList() ?? new List<NbtCompound>();
@@ -226,6 +233,18 @@ namespace MCALib.Data
         public double GetDistanceToVillageCenter(PointXZ point)
         {
             return CommonLib.CalcDistance2D(point, Center);
+        }
+
+        /// <summary>
+        /// 座標が村の範囲（<see cref="LeftTop"/>～<see cref="RightBottom"/>。両端を含む）の中かどうかを返す。
+        /// </summary>
+        /// <param name="point">座標</param>
+        /// <returns>範囲の中なら true（範囲が無い村では false）</returns>
+        public bool IsInRange(Point3D point)
+        {
+            return HasRange &&
+                point.X >= LeftTop.X && point.Y >= LeftTop.Y && point.Z >= LeftTop.Z &&
+                point.X <= RightBottom.X && point.Y <= RightBottom.Y && point.Z <= RightBottom.Z;
         }
 
         /// <summary>

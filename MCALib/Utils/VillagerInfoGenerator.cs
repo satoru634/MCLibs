@@ -36,8 +36,9 @@ namespace MCALib.Utils
         /// 1: 職業を表示名ではなく職業 ID（<see cref="MCAVillagerInfo.ProfessionId"/>）で保存するようにした。
         /// 2: C 形式（MCA 7.7.x）のキーで読むようにし、項目を追加した（見た目を <see cref="MCAVillagerInfo.Appearance"/> にまとめた）。
         /// 3: 装備（<see cref="MCAVillagerInfo.Equipment"/>）とインベントリ（<see cref="MCAVillagerInfo.Inventory"/>）を <see cref="ItemStackInfo"/> で保存するようにした。
+        /// 4: 家の記憶の有無（<see cref="MCAVillagerInfo.HasHomeMemory"/>）を追加した。
         /// </remarks>
-        public const int CacheSchemaVersion = 3;
+        public const int CacheSchemaVersion = 4;
 
         /// <summary>
         /// 1 つのリージョンの 1 辺のチャンク数。
@@ -404,7 +405,7 @@ namespace MCALib.Utils
 
             // 住民リストに登録されていない村人をフィルタリング（範囲が無い村では選ばない）
             List<MCAVillagerInfo> noVillageFilter = VillagerList.Where(villager =>
-                !_residentVillages.ContainsKey(villager.UUID) && IsInVillageRange(villager, targetVillage)).ToList();
+                !_residentVillages.ContainsKey(villager.UUID) && targetVillage.IsInRange(villager.CoordinatePos)).ToList();
 
             // 住民リストに登録されていない村人を追加
             villageFilter.AddRange(noVillageFilter);
@@ -421,12 +422,32 @@ namespace MCALib.Utils
         /// <returns>村（どの村の一覧にも入らないときは null）</returns>
         public VillageInfo? FindListingVillage(MCAVillagerInfo villager)
         {
-            if (_residentVillages.TryGetValue(villager.UUID, out VillageInfo? home))
+            if (FindResidentVillage(villager) is VillageInfo home)
             {
                 return home;
             }
 
-            return VillageList.FirstOrDefault(village => IsInVillageRange(villager, village));
+            return VillageList.FirstOrDefault(village => village.IsInRange(villager.CoordinatePos));
+        }
+
+        /// <summary>
+        /// 村人が、どの村の住民リスト（<c>residentNames</c>）に登録されているかを探す。
+        /// </summary>
+        /// <param name="villager">村人（<see cref="VillagerList"/> の要素）</param>
+        /// <returns>村（<see cref="VillageList"/> の要素。どの村の住民でもなければ null）</returns>
+        public VillageInfo? FindResidentVillage(MCAVillagerInfo villager)
+        {
+            return _residentVillages.GetValueOrDefault(villager.UUID);
+        }
+
+        /// <summary>
+        /// 村人に家（ベッド）があるかどうかを返す。
+        /// </summary>
+        /// <param name="villager">村人</param>
+        /// <returns>村人自身が家を覚えているか、どれかの村に家が登録されていれば true</returns>
+        public bool HasHome(MCAVillagerInfo villager)
+        {
+            return villager.HasHomeMemory || VillageList.Exists(village => village.ResidentHomeUuids.Contains(villager.UUID));
         }
 
         /// <summary>
@@ -442,23 +463,6 @@ namespace MCALib.Utils
             }
 
             return _villagersByUuid.TryGetValue(uuid.ToLowerInvariant(), out MCAVillagerInfo? villager) ? villager : null;
-        }
-
-        /// <summary>
-        /// 村人が村の範囲内にいるか（範囲が無い村では false）
-        /// </summary>
-        /// <param name="villager">村人</param>
-        /// <param name="village">村</param>
-        /// <returns>範囲内にいれば true</returns>
-        private static bool IsInVillageRange(MCAVillagerInfo villager, VillageInfo village)
-        {
-            return village.HasRange &&
-                villager.CoordinatePos.X >= village.LeftTop.X &&
-                villager.CoordinatePos.Y >= village.LeftTop.Y &&
-                villager.CoordinatePos.Z >= village.LeftTop.Z &&
-                villager.CoordinatePos.X <= village.RightBottom.X &&
-                villager.CoordinatePos.Y <= village.RightBottom.Y &&
-                villager.CoordinatePos.Z <= village.RightBottom.Z;
         }
 
         /// <summary>
