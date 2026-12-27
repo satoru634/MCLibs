@@ -288,6 +288,38 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal("Beta", listing?.VillageName);
         }
 
+        // ── FindResidentVillage / HasHome ─────────────────────────────────────
+
+        [Fact]
+        public async Task FindResidentVillage_ReturnsOnlyRegisteredVillage()
+        {
+            // 住民リストに無い村人は、範囲内にいても null
+            using VillagerInfoGenerator generator = await CreateGeneratedAsync();
+
+            Assert.Same(generator.VillageList.Single(), generator.FindResidentVillage(generator.FindVillager(TestMCA.ToUUIDString(ResidentUUID))!));
+            Assert.Null(generator.FindResidentVillage(generator.FindVillager(TestMCA.ToUUIDString(WandererUUID))!));
+            Assert.Null(generator.FindResidentVillage(generator.FindVillager(TestMCA.ToUUIDString(OutsiderUUID))!));
+        }
+
+        [Fact]
+        public async Task HasHome_MemoryOrVillageRegistration_ReturnsTrue()
+        {
+            using VillagerInfoGenerator generator = await CreateGeneratedAsync();
+            MCAVillagerInfo resident = generator.FindVillager(TestMCA.ToUUIDString(ResidentUUID))!;
+            MCAVillagerInfo wanderer = generator.FindVillager(TestMCA.ToUUIDString(WandererUUID))!;
+            resident.HasHomeMemory = false;
+            wanderer.HasHomeMemory = false;
+            Assert.False(generator.HasHome(resident));
+
+            generator.VillageList.Single().ResidentHomeUuids.Add(resident.UUID);
+            wanderer.HasHomeMemory = true;
+
+            Assert.True(generator.HasHome(resident));
+            Assert.True(generator.HasHome(wanderer));
+            wanderer.HasHomeMemory = false;
+            Assert.False(generator.HasHome(wanderer));
+        }
+
         // ── GetEntitiesFileList / GetEntitiesFileCount ────────────────────────
 
         [Fact]
