@@ -179,10 +179,13 @@ namespace MCALib.Utils
         /// </summary>
         /// <remarks>
         /// 血のつながりが無くても、子どもをもうけた相手とその親族（子どもからたどれる人）も含む（MCA と同じ）。
+        /// 先祖の判定と違い、家系図にいない人は、UUID が分かっても含めない（MCA と同じ。本人だけは、いなくても含める）。
         /// </remarks>
         private HashSet<string> GetRelatives(string uuid)
         {
-            return Traverse(uuid, MaxRelativeSteps, member => [member.FatherUuid, member.MotherUuid, .. member.ChildUuids]);
+            HashSet<string> relatives = Traverse(uuid, MaxRelativeSteps, member => [member.FatherUuid, member.MotherUuid, .. member.ChildUuids]);
+            relatives.RemoveWhere(relative => (relative != uuid) && (_familyTree.Find(relative) == null));
+            return relatives;
         }
 
         /// <summary>
@@ -191,7 +194,7 @@ namespace MCALib.Utils
         /// <param name="uuid">本人の UUID</param>
         /// <param name="maxSteps">たどる回数の上限</param>
         /// <param name="getNext">次にたどる人の UUID（いなければ空文字でもよい）</param>
-        /// <returns>本人と、着いた人の UUID</returns>
+        /// <returns>本人と、着いた人の UUID（家系図にいない人も含む）</returns>
         private HashSet<string> Traverse(string uuid, int maxSteps, Func<FamilyTreeMember, IEnumerable<string>> getNext)
         {
             HashSet<string> found = new HashSet<string> { uuid };

@@ -169,6 +169,27 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal(MarriageObstacle.Relative, CheckRelative(NewVersion, members));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RelativeMissingFromTree_IsRelativeOnlyInNewVersion(bool isParent)
+        {
+            // m の親か子が f だが、f は家系図にいない。子は、新しい判定でも f の側から親をたどれないので親族にならない
+            FamilyTreeMember[] members = [isParent ? Member("m", mother: "f") : Member("m", children: ["f"])];
+
+            Assert.All([null, OldVersion], version => Assert.Equal(MarriageObstacle.None, CheckRelative(version, members)));
+            Assert.Equal(isParent ? MarriageObstacle.Relative : MarriageObstacle.None, CheckRelative(NewVersion, members));
+        }
+
+        [Fact]
+        public void Self_IsRelative_EvenWhenMissingFromTree()
+        {
+            MCAVillagerInfo villager = Villager("m", traits: Bi);
+
+            Assert.All([OldVersion, NewVersion], version =>
+                Assert.Equal(MarriageObstacle.Relative, Finder(version).GetObstacles(villager, [villager]).Single().Obstacle));
+        }
+
         [Fact]
         public void LoopedTree_Ends()
         {
