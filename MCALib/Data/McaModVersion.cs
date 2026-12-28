@@ -24,6 +24,12 @@ namespace MCALib.Data
         public static readonly McaModVersion LayeredSkin = Parse("7.6.28-beta.1");
 
         /// <summary>
+        /// 親族の判定（<c>FamilyTreeNode.isRelative</c>）が、共通の先祖がいるかの判定に変わった最初の版。
+        /// それより前は、家系図の親子を 8 回までたどって着くかで判定する（<see cref="Utils.MarriageCandidateFinder"/> で使う）。
+        /// </summary>
+        public static readonly McaModVersion AncestorBasedRelatives = Parse("7.6.28-beta.1");
+
+        /// <summary>
         /// メジャーバージョン
         /// </summary>
         public int Major { get; }

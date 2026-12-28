@@ -65,6 +65,21 @@ namespace MCALib.Data
         public const string RainbowEyesTraitId = "mca:rainbow_eyes";
 
         /// <summary>
+        /// 特性の ID：両性愛（C 形式。A・B 形式の BISEXUAL）
+        /// </summary>
+        public const string BisexualTraitId = "mca:bisexual";
+
+        /// <summary>
+        /// 特性の ID：同性愛（C 形式。A・B 形式の HOMOSEXUAL）
+        /// </summary>
+        public const string HomosexualTraitId = "mca:homosexual";
+
+        /// <summary>
+        /// 特性の ID：無性愛（C 形式。A・B 形式の ASEXUAL）
+        /// </summary>
+        public const string AsexualTraitId = "mca:asexual";
+
+        /// <summary>
         /// 性格の ID の既定値（未設定）
         /// </summary>
         public const string UnassignedPersonalityId = "mca:unassigned";
