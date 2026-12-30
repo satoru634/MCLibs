@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Text.Json;
 using MCToolsCommonLib.BaseData;
@@ -349,6 +350,14 @@ namespace MCModelRenderer.Utils
                 {
                     case 1:
                         Cv2.CvtColor(bytes, bgra, ColorConversionCodes.GRAY2BGRA);
+                        if (FindTransparentGray(data) is int gray)
+                        {
+                            // OpenCV は、グレーの画像の透明色を無視する
+                            using var mask = new Mat();
+                            Cv2.Compare(image, new Scalar(gray), mask, CmpType.EQ);
+                            bgra.SetTo(Scalar.All(0), mask);
+                        }
+
                         break;
                     case 3:
                         Cv2.CvtColor(bytes, bgra, ColorConversionCodes.BGR2BGRA);
@@ -364,6 +373,38 @@ namespace MCModelRenderer.Utils
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// グレーの PNG の、透明色（<c>tRNS</c> チャンク）を探す。
+        /// </summary>
+        /// <param name="png">PNG</param>
+        /// <returns>OpenCV で読んだ画素での値（8 ビット未満の画像は 0～255 に広げた値）。透明色が無ければ null</returns>
+        private static int? FindTransparentGray(ReadOnlySpan<byte> png)
+        {
+            const int SignatureLength = 8;
+            const int BitDepthOffset = 24;
+            for (int offset = SignatureLength; offset + 10 <= png.Length;)
+            {
+                // チャンク：長さ（4 バイト）・名前（4 バイト）・内容・CRC（4 バイト）
+                int length = BinaryPrimitives.ReadInt32BigEndian(png[offset..]);
+                ReadOnlySpan<byte> type = png.Slice(offset + 4, 4);
+                if (type.SequenceEqual("tRNS"u8))
+                {
+                    int value = BinaryPrimitives.ReadUInt16BigEndian(png[(offset + 8)..]);
+                    int bitDepth = png[BitDepthOffset];
+                    return (bitDepth < 8) ? (value * 255 / ((1 << bitDepth) - 1)) : value;
+                }
+
+                if ((length < 0) || (length > png.Length - offset) || type.SequenceEqual("IDAT"u8))
+                {
+                    return null;
+                }
+
+                offset += length + 12;
+            }
+
+            return null;
         }
 
         /// <summary>
