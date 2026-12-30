@@ -87,22 +87,27 @@ namespace MCToolsCommonLib.Utils
             }
 
             Dictionary<int, Section> sections = [];
-            foreach (NbtCompound tag in sectionTags.OfType<NbtCompound>())
+            foreach (NbtTag tag in sectionTags)
             {
-                if (NbtValueReader.GetCompound(tag, "block_states") is not NbtCompound blockStates)
+                // 壊れた section を空気とみなしたり、違う高さに置いたりすると、間違った地図になるので、チャンクごと読めないことにする
+                if ((tag is not NbtCompound sectionTag) || !NbtValueReader.IsNumeric(sectionTag["Y"]))
+                {
+                    return null;
+                }
+
+                if (!sectionTag.Contains("block_states"))
                 {
                     // 明るさの情報だけの section（ワールドの高さの外）
                     continue;
                 }
 
-                Section? section = ReadSection(blockStates, NbtValueReader.GetCompound(tag, "biomes"), isTransparent);
+                Section? section = ReadSection(NbtValueReader.GetCompound(sectionTag, "block_states"), NbtValueReader.GetCompound(sectionTag, "biomes"), isTransparent);
                 if (section == null)
                 {
-                    // 空気とみなすと、下の地形が出て間違った地図になるので、チャンクごと読めないことにする
                     return null;
                 }
 
-                sections[NbtValueReader.GetInt(tag, "Y")] = section;
+                sections[NbtValueReader.GetInt(sectionTag, "Y")] = section;
             }
 
             SurfaceColumn?[] columns = new SurfaceColumn?[ChunkSurface.Size * ChunkSurface.Size];
@@ -176,7 +181,7 @@ namespace MCToolsCommonLib.Utils
         /// section を読む。
         /// </summary>
         /// <returns>section（壊れていれば null）</returns>
-        private static Section? ReadSection(NbtCompound blockStates, NbtCompound? biomes, Func<BlockState, bool>? isTransparent)
+        private static Section? ReadSection(NbtCompound? blockStates, NbtCompound? biomes, Func<BlockState, bool>? isTransparent)
         {
             if (NbtValueReader.GetList(blockStates, "palette") is not { Count: > 0 } palette)
             {
@@ -185,7 +190,7 @@ namespace MCToolsCommonLib.Utils
 
             BlockState[] blocks = palette.Select(ReadBlockState).ToArray();
             int bits = (blocks.Length == 1) ? 0 : Math.Max(4, GetBitCount(blocks.Length));
-            long[] data = (blockStates["data"] as NbtLongArray)?.Value ?? [];
+            long[] data = (blockStates?["data"] as NbtLongArray)?.Value ?? [];
             if (blocks.Any(block => block.Name.Length == 0) || !IsValidData(data, bits, BlocksPerSection, blocks.Length))
             {
                 return null;
