@@ -242,6 +242,66 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             Assert.NotNull(ChunkSurfaceReader.Read(chunk));
         }
 
+        [Fact]
+        public void Read_DuplicateSection_ReturnsNull()
+        {
+            Assert.Null(ChunkSurfaceReader.Read(TestChunk.Create([TestChunk.Section(1, (_, _, _) => Stone), TestChunk.Section(1, (_, _, _) => Air)])));
+        }
+
+        [Theory]
+        [InlineData(100_000_000)]
+        [InlineData(-100_000_000)]
+        [InlineData(128)]
+        [InlineData(-129)]
+        public void Read_SectionYOutOfRange_ReturnsNull(int sectionY)
+        {
+            NbtCompound section = TestChunk.Section(0, (_, _, _) => Air);
+            section["Y"] = new NbtInt("Y", sectionY);
+
+            Assert.Null(ChunkSurfaceReader.Read(TestChunk.Create([section, TestChunk.Section(0, (_, _, _) => Air)])));
+        }
+
+        [Theory]
+        [InlineData("xPos")]
+        [InlineData("zPos")]
+        public void Read_ChunkPositionUnreadable_ReturnsNull(string name)
+        {
+            NbtCompound chunk = TestChunk.Create([TestChunk.Section(0, (_, _, _) => Stone)]);
+            chunk[name] = new NbtString(name, "1");
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+
+            chunk.Remove(name);
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+        }
+
+        [Fact]
+        public void Read_BrokenProperties_ReturnsNull()
+        {
+            NbtCompound section = TestChunk.Section(0, (_, _, _) => "minecraft:oak_fence[waterlogged=true]");
+            NbtCompound chunk = TestChunk.Create([section]);
+            Assert.NotNull(ChunkSurfaceReader.Read(chunk));
+            NbtCompound block = section.Get<NbtCompound>("block_states")!.Get<NbtList>("palette")!.Get<NbtCompound>(0);
+
+            block.Get<NbtCompound>("Properties")!["waterlogged"] = new NbtByte("waterlogged", 1);
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+
+            block["Properties"] = new NbtString("Properties", "broken");
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+        }
+
+        [Fact]
+        public void Read_WorldBottomUnreadable_DoesNotUseHeightmap()
+        {
+            // いちばん下の section が抜けていると、yPos が無ければハイトマップの高さの基準が分からない
+            NbtCompound chunk = TestChunk.Create([TestChunk.Section(0, (_, y, _) => (y <= 9) ? Stone : Air)], heights: (Enumerable.Repeat(64 + 10, 256).ToArray(), 9));
+            Assert.Equal(9, ChunkSurfaceReader.Read(chunk)![0, 0]!.Y);
+            ((NbtLongArray)chunk.Get<NbtCompound>("Heightmaps")!["WORLD_SURFACE"]!).Value.AsSpan().Fill(0);
+            Assert.Null(ChunkSurfaceReader.Read(chunk)![0, 0]);
+
+            chunk.Remove("yPos");
+            Assert.Equal(9, ChunkSurfaceReader.Read(chunk)![0, 0]!.Y);
+        }
+
         private static (string Name, int Y) Top(ChunkSurface? surface) => (surface![0, 0]!.Block.Name, surface[0, 0]!.Y);
     }
 }
