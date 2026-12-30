@@ -366,6 +366,54 @@ namespace MCLibsTests.MCModelRenderer.Utils
         // ── ClearCacheAsync ───────────────────────────────────────────────────
 
         [Fact]
+        public async Task GetIconPathAsync_TemporaryFileInUseForAMoment_CreatesIcon()
+        {
+            // ウイルス対策ソフトなどが、書いたばかりのファイルを少しの間だけ開くことがある
+            string iconPath = IconPath(32, "minecraft+apple.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(iconPath)!);
+            using var provider = CreateProvider();
+            Task<string?> icon;
+            using (new FileStream(iconPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                icon = provider.GetIconPathAsync("minecraft:apple");
+                await Task.Delay(200, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Equal(iconPath, await icon);
+            Assert.True(File.Exists(iconPath));
+        }
+
+        [Fact]
+        public async Task DeleteCacheFiles_FileInUseForAMoment_Deletes()
+        {
+            string file = _temp.WriteText("", "cache", "a.png");
+            Task delete;
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                delete = Task.Run(() => ItemIconProvider.DeleteCacheFiles(_temp.Combine("cache")), TestContext.Current.CancellationToken);
+                await Task.Delay(200, TestContext.Current.CancellationToken);
+            }
+
+            await delete;
+
+            Assert.False(File.Exists(file));
+        }
+
+        [Fact]
+        public void DeleteCacheFiles_FileStaysInUse_KeepsItAndDeletesOthers()
+        {
+            string used = _temp.WriteText("", "cache", "a.png");
+            string other = _temp.WriteText("", "cache", "b.png");
+            using (new FileStream(used, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                ItemIconProvider.DeleteCacheFiles(_temp.Combine("cache"));
+            }
+
+            Assert.True(File.Exists(used));
+            Assert.False(File.Exists(other));
+        }
+
+        [Fact]
         public async Task ClearCacheAsync_DeletesPngFilesAndCreatesAgain()
         {
             using var provider = CreateProvider();

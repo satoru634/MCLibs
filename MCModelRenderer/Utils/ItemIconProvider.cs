@@ -31,6 +31,16 @@ namespace MCModelRenderer.Utils
     public sealed class ItemIconProvider : IDisposable
     {
         /// <summary>
+        /// 使用中のファイルの保存・削除を試す回数
+        /// </summary>
+        private const int FileAttempts = 10;
+
+        /// <summary>
+        /// 使用中のファイルの保存・削除を試し直すまでの時間（ミリ秒）
+        /// </summary>
+        private const int FileRetryDelay = 50;
+
+        /// <summary>
         /// アイコンの大きさの最小値（<see cref="OffscreenModelRender"/> の最小値と同じ）
         /// </summary>
         public const int MinIconSize = 16;
@@ -760,8 +770,32 @@ namespace MCModelRenderer.Utils
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             Cv2.ImEncode(".png", icon, out byte[] png);
             string temporary = path + ".tmp";
-            File.WriteAllBytes(temporary, png);
-            File.Move(temporary, path, true);
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.WriteAllBytes(temporary, png);
+                    File.Move(temporary, path, true);
+                    return;
+                }
+                catch (IOException ex) when (IsFileInUse(ex) && (attempt < FileAttempts))
+                {
+                    Thread.Sleep(FileRetryDelay);
+                }
+            }
+        }
+
+        /// <summary>
+        /// ファイルがほかの処理に使われているための例外か調べる。
+        /// </summary>
+        /// <remarks>
+        /// ウイルス対策ソフトなどが、書いたばかりのファイルを少しの間だけ開くことがあるので、このときだけ試し直す。
+        /// </remarks>
+        /// <param name="exception">例外</param>
+        /// <returns>使用中（ERROR_SHARING_VIOLATION・ERROR_LOCK_VIOLATION）なら true</returns>
+        private static bool IsFileInUse(IOException exception)
+        {
+            return (exception.HResult & 0xFFFF) is 32 or 33;
         }
 
         /// <summary>
@@ -796,16 +830,33 @@ namespace MCModelRenderer.Utils
                 return;
             }
 
-            foreach (string file in files)
+            // 使用中のファイルは、ほかのファイルを消してからまとめて試し直す（使用中のファイルが多くても、待つ時間を増やさない）
+            for (int attempt = 1; ; attempt++)
             {
-                try
+                var inUse = new List<string>();
+                foreach (string file in files)
                 {
-                    File.Delete(file);
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch (IOException ex) when (IsFileInUse(ex))
+                    {
+                        inUse.Add(file);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // 権限が無いなどで消せないファイルは残す（次に作るときは、残ったファイルを使う）
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+                if ((inUse.Count == 0) || (attempt >= FileAttempts))
                 {
-                    // 使用中などで消せないファイルは残す（次に作るときは、残ったファイルを使う）
+                    return;
                 }
+
+                files = inUse;
+                Thread.Sleep(FileRetryDelay);
             }
         }
     }
