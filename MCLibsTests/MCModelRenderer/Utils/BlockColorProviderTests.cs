@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using MCLibsTests.Helpers;
@@ -133,6 +134,95 @@ namespace MCLibsTests.MCModelRenderer.Utils
             using var provider = new BlockColorProvider(jar, "", _cache);
 
             Assert.Equal(expected, provider.IsTransparent(new BlockState("minecraft:b")));
+        }
+
+        /// <summary>
+        /// 左半分が不透明、右半分が透明の PNG（16×16）を、画素の形式を指定して作る（OpenCV では書き出せない形式があるため）。
+        /// </summary>
+        /// <param name="colorType">色の形式（0=グレー、2=RGB、3=パレット、4=グレー＋アルファ、6=RGBA）</param>
+        /// <param name="bitDepth">成分のビット数</param>
+        /// <param name="left">左半分の8画素のバイト列</param>
+        /// <param name="right">右半分の8画素のバイト列</param>
+        /// <param name="chunks">画像データの前に入れるチャンク（名前と内容）</param>
+        private static byte[] CreatePng(byte colorType, byte bitDepth, byte[] left, byte[] right, params (string Type, byte[] Data)[] chunks)
+        {
+            using var pixels = new MemoryStream();
+            using (var zlib = new ZLibStream(pixels, CompressionLevel.Fastest, true))
+            {
+                for (int y = 0; y < 16; y++)
+                {
+                    zlib.WriteByte(0);
+                    zlib.Write(left);
+                    zlib.Write(right);
+                }
+            }
+
+            using var png = new MemoryStream();
+            png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+            WriteChunk("IHDR", [0, 0, 0, 16, 0, 0, 0, 16, bitDepth, colorType, 0, 0, 0]);
+            foreach ((string type, byte[] data) in chunks)
+            {
+                WriteChunk(type, data);
+            }
+
+            WriteChunk("IDAT", pixels.ToArray());
+            WriteChunk("IEND", []);
+            return png.ToArray();
+
+            void WriteChunk(string type, byte[] data)
+            {
+                byte[] body = [.. System.Text.Encoding.ASCII.GetBytes(type), .. data];
+                Span<byte> number = stackalloc byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(number, data.Length);
+                png.Write(number);
+                png.Write(body);
+                BinaryPrimitives.WriteUInt32BigEndian(number, Crc32(body));
+                png.Write(number);
+            }
+
+            static uint Crc32(byte[] data)
+            {
+                uint crc = uint.MaxValue;
+                foreach (byte value in data)
+                {
+                    crc ^= value;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        crc = ((crc & 1) != 0) ? ((crc >> 1) ^ 0xEDB88320) : (crc >> 1);
+                    }
+                }
+
+                return ~crc;
+            }
+        }
+
+        /// <summary>
+        /// 同じバイト列を繰り返す。
+        /// </summary>
+        private static byte[] Repeat(int count, params byte[] data) => Enumerable.Repeat(data, count).SelectMany(value => value).ToArray();
+
+        public static TheoryData<string, byte[], int> PngFormats => new()
+        {
+            { "グレー＋アルファ", CreatePng(4, 8, Repeat(8, 200, 255), Repeat(8, 50, 0)), 0xC8C8C8 },
+            { "グレー＋アルファ（16 ビット）", CreatePng(4, 16, Repeat(8, 200, 200, 255, 255), Repeat(8, 50, 50, 0, 0)), 0xC8C8C8 },
+            { "グレー＋透明色", CreatePng(0, 8, Repeat(8, 200), Repeat(8, 50), ("tRNS", [0, 50])), 0xC8C8C8 },
+            { "グレー＋透明色（4 ビット）", CreatePng(0, 4, Repeat(4, 0xCC), Repeat(4, 0x33), ("tRNS", [0, 3])), 0xCCCCCC },
+            { "グレー＋透明色（16 ビット）", CreatePng(0, 16, Repeat(8, 200, 200), Repeat(8, 200, 201), ("tRNS", [200, 201])), 0xC8C8C8 },
+            { "RGB＋透明色", CreatePng(2, 8, Repeat(8, 200, 100, 50), Repeat(8, 1, 2, 3), ("tRNS", [0, 1, 0, 2, 0, 3])), 0xC86432 },
+            { "パレット", CreatePng(3, 8, Repeat(8, 0), Repeat(8, 1), ("PLTE", [200, 100, 50, 1, 2, 3]), ("tRNS", [255, 0])), 0xC86432 },
+            { "RGBA（16 ビット）", CreatePng(6, 16, Repeat(8, 200, 200, 100, 100, 50, 50, 255, 255), Repeat(8, 1, 1, 1, 1, 1, 1, 0, 0)), 0xC86432 },
+        };
+
+        [Theory]
+        [MemberData(nameof(PngFormats))]
+        public void DecodeImage_AnyPngFormat_KeepsColorAndTransparency(string format, byte[] png, int expected)
+        {
+            using Mat<Vec4b>? image = BlockColorProvider.DecodeImage(png);
+
+            Assert.True(image != null, format);
+            Vec4b left = image.At<Vec4b>(5, 7);
+            Assert.Equal((expected, 255), ((left.Item2 << 16) | (left.Item1 << 8) | left.Item0, (int)left.Item3));
+            Assert.Equal(0, image.At<Vec4b>(5, 8).Item3);
         }
 
         [Fact]
