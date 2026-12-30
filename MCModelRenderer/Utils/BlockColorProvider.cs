@@ -23,7 +23,7 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// 保存するファイルの形式のバージョン（色の求め方を変えたときも増やす）
         /// </summary>
-        private const int SchemaVersion = 1;
+        private const int SchemaVersion = 2;
 
         /// <summary>
         /// 不透明とみなすアルファの最小値
@@ -188,10 +188,38 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
+        /// 色を求めたもと（jar の一覧と、色の求め方）を表す値。変わったら、色を使って作ったものを作り直す
+        /// </summary>
+        internal string Fingerprint
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return $"{SchemaVersion}:{_jars.Fingerprint}";
+                }
+            }
+        }
+
+        /// <summary>
+        /// 使用中などで読めない jar があり、色が正しくないかもしれないか
+        /// </summary>
+        internal bool HasReadError
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _jars.HasReadError;
+                }
+            }
+        }
+
+        /// <summary>
         /// 地図に描かない（下のブロックを描く）ブロックか調べる。
         /// </summary>
         /// <param name="block">ブロックの状態</param>
-        /// <returns>見えないブロックと、テクスチャの不透明な画素が半分未満のブロック（ガラス・花・たいまつなど）は true</returns>
+        /// <returns>見えないブロック、テクスチャの不透明な画素が半分未満のブロック（ガラス・たいまつなど）、立っている板だけのブロック（草・花・つるなど）は true</returns>
         /// <exception cref="ObjectDisposedException">破棄した後に呼んだ</exception>
         public bool IsTransparent(BlockState block)
         {
@@ -512,8 +540,9 @@ namespace MCModelRenderer.Utils
                 return new BlockColor(UnknownColor, BlockTint.None);
             }
 
-            if (!texture.IsOpaque && !LiquidBlocks.Contains(block.Name))
+            if ((!texture.IsOpaque || top.IsUpright) && !LiquidBlocks.Contains(block.Name))
             {
+                // 立っている板だけのブロック（草など）を描くと、地面が1ブロックごとにでこぼこに見えるので、下のブロックを描く
                 return new BlockColor(null, BlockTint.None);
             }
 

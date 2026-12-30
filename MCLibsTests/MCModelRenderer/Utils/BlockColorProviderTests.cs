@@ -34,6 +34,9 @@ namespace MCLibsTests.MCModelRenderer.Utils
                 AddBlock(zip, "minecraft:lava_cauldron", Color(0xD45A12, 100), tinted: false);
                 AddBlock(zip, "minecraft:barrier", Color(0xFF0000));
                 AddBlock(zip, "minecraft:glass", Color(0xFFFFFF, 100));
+                zip.AddText("assets/minecraft/blockstates/grass.json", """{ "variants": { "": { "model": "block/grass" } } }""");
+                zip.AddText("assets/minecraft/models/block/grass.json",
+                    """{ "textures": { "particle": "block/stone" }, "elements": [ { "from": [0, 0, 8], "to": [16, 16, 8], "faces": { "north": { "texture": "#particle" } } } ] }""");
 
                 zip.AddText("data/minecraft/worldgen/biome/colored.json",
                     """{ "temperature": 0.5, "downfall": 0.5, "effects": { "grass_color": 1122867, "foliage_color": 4478310, "water_color": 7833753 } }""");
@@ -232,6 +235,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
 
             Assert.Equal(0x102030, Get(provider, "minecraft:stone"));
             Assert.Null(Get(provider, "minecraft:glass"));
+            Assert.Null(Get(provider, "minecraft:grass"));                   // テクスチャは不透明でも、上を向いた面が無い
             Assert.Null(Get(provider, "minecraft:air"));
             Assert.Null(Get(provider, "minecraft:barrier"));                 // テクスチャは不透明でも、ゲームでは見えない
             Assert.Equal(BlockColorProvider.UnknownColor, Get(provider, "minecraft:none"));
@@ -321,7 +325,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
         [InlineData("")]
         [InlineData("null")]
         [InlineData("{ 壊れた JSON")]
-        [InlineData("""{ "SchemaVersion": 1, "Blocks": { "minecraft:stone": null } }""")]
+        [InlineData("""{ "SchemaVersion": 2, "Blocks": { "minecraft:stone": null } }""")]
         public void Constructor_BrokenCache_IsIgnored(string content)
         {
             _temp.WriteText(content, "work", "_block_colors.json");

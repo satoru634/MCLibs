@@ -8,7 +8,8 @@ namespace MCModelRenderer.Utils
     /// </summary>
     /// <param name="Texture">テクスチャの場所（例: minecraft:block/stone）</param>
     /// <param name="IsTinted">ゲームが色を付けることのある面か（モデルの <c>tintindex</c>。上の面が無く、代わりのテクスチャを使うときは true）</param>
-    internal sealed record TopTexture(string Texture, bool IsTinted);
+    /// <param name="IsUpright">形はあるが、上を向いている面が無いか（草・花・つるなど、立っている板だけのブロック）</param>
+    internal sealed record TopTexture(string Texture, bool IsTinted, bool IsUpright = false);
 
     /// <summary>
     /// ブロックの状態から、上の面のテクスチャを探す（blockstates とモデルの JSON を読む）
@@ -59,6 +60,8 @@ namespace MCModelRenderer.Utils
 
             TopFace? best = null;
             string? particle = null;
+            bool hasElements = false;
+            bool hasTopSide = false;
             foreach ((string model, int rotationX) in FindModels(definition, block))
             {
                 (JsonElement? elements, Dictionary<string, string> textures) = LoadModel(model);
@@ -67,6 +70,10 @@ namespace MCModelRenderer.Utils
                     best = face;
                 }
 
+                hasElements |= elements?.GetArrayLength() > 0;
+
+                // 面があるかだけを見る（独自の方式のモデルでは、上の面があっても、テクスチャが決まらないことがある）
+                hasTopSide |= elements?.EnumerateArray().Any(element => GetFace(element, GetTopSide(rotationX)) != null) ?? false;
                 particle ??= ResolveTexture("#particle", textures);
             }
 
@@ -75,7 +82,7 @@ namespace MCModelRenderer.Utils
                 return new TopTexture(best.Texture, best.IsTinted);
             }
 
-            return (particle != null) ? new TopTexture(particle, true) : null;
+            return (particle != null) ? new TopTexture(particle, true, hasElements && !hasTopSide) : null;
         }
 
         /// <summary>
@@ -236,22 +243,38 @@ namespace MCModelRenderer.Utils
         }
 
         /// <summary>
-        /// 上を向いている面のうち、いちばん広いもの（同じ広さなら高いもの）を探す。
+        /// モデルを X 軸で回したときに、上に来る面を求める（例: 横向きの原木は x=90 で、モデルの south が上になる）。
         /// </summary>
-        private static TopFace? FindTopFace(JsonElement elements, int rotationX, Dictionary<string, string> textures)
+        private static string GetTopSide(int rotationX)
         {
-            // モデルを X 軸で回すと、上に来る面が変わる（例: 横向きの原木は x=90 で、モデルの south が上になる）
-            string side = (((rotationX % 360) + 360) % 360) switch
+            return (((rotationX % 360) + 360) % 360) switch
             {
                 90 => "south",
                 180 => "down",
                 270 => "north",
                 _ => "up",
             };
+        }
+
+        /// <summary>
+        /// 要素の面を取得する。
+        /// </summary>
+        /// <returns>面。無いときは null</returns>
+        private static JsonElement? GetFace(JsonElement element, string side)
+        {
+            return Get(Get(element, "faces", JsonValueKind.Object), side, JsonValueKind.Object);
+        }
+
+        /// <summary>
+        /// 上を向いている面のうち、いちばん広いもの（同じ広さなら高いもの）を探す。
+        /// </summary>
+        private static TopFace? FindTopFace(JsonElement elements, int rotationX, Dictionary<string, string> textures)
+        {
+            string side = GetTopSide(rotationX);
             TopFace? best = null;
             foreach (JsonElement element in elements.EnumerateArray())
             {
-                if ((Get(Get(element, "faces", JsonValueKind.Object), side, JsonValueKind.Object) is not JsonElement face)
+                if ((GetFace(element, side) is not JsonElement face)
                     || (Get(face, "texture", JsonValueKind.String)?.GetString() is not string name)
                     || (ResolveTexture(name, textures) is not string texture)
                     || !TryGetPoint(element, "from", out double[] from) || !TryGetPoint(element, "to", out double[] to))
