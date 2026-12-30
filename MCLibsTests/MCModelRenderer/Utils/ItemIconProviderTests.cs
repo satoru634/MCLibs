@@ -408,14 +408,14 @@ namespace MCLibsTests.MCModelRenderer.Utils
             {
                 _path = path;
                 _onRetry = onRetry;
-                ItemIconProvider.FileRetrying += OnRetrying;
+                SafeFileWriter.Retrying += OnRetrying;
             }
 
             public int Count => Volatile.Read(ref _count);
 
             public void Dispose()
             {
-                ItemIconProvider.FileRetrying -= OnRetrying;
+                SafeFileWriter.Retrying -= OnRetrying;
             }
 
             private void OnRetrying(string path)
