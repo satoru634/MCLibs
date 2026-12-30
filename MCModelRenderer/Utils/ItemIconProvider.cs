@@ -41,6 +41,11 @@ namespace MCModelRenderer.Utils
         private const int FileRetryDelay = 50;
 
         /// <summary>
+        /// ファイルが使用中で保存・削除に失敗し、試し直す直前に、そのファイルのパスを知らせる（テスト用）。
+        /// </summary>
+        internal static event Action<string>? FileRetrying;
+
+        /// <summary>
         /// アイコンの大きさの最小値（<see cref="OffscreenModelRender"/> の最小値と同じ）
         /// </summary>
         public const int MinIconSize = 16;
@@ -780,6 +785,7 @@ namespace MCModelRenderer.Utils
                 }
                 catch (IOException ex) when (IsFileInUse(ex) && (attempt < FileAttempts))
                 {
+                    FileRetrying?.Invoke(path);
                     Thread.Sleep(FileRetryDelay);
                 }
             }
@@ -856,6 +862,7 @@ namespace MCModelRenderer.Utils
                 }
 
                 files = inUse;
+                files.ForEach(file => FileRetrying?.Invoke(file));
                 Thread.Sleep(FileRetryDelay);
             }
         }

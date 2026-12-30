@@ -372,31 +372,61 @@ namespace MCLibsTests.MCModelRenderer.Utils
             string iconPath = IconPath(32, "minecraft+apple.png");
             Directory.CreateDirectory(Path.GetDirectoryName(iconPath)!);
             using var provider = CreateProvider();
-            Task<string?> icon;
-            using (new FileStream(iconPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                icon = provider.GetIconPathAsync("minecraft:apple");
-                await Task.Delay(200, TestContext.Current.CancellationToken);
-            }
+            using var used = new FileStream(iconPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None);
+            using var retries = new RetryWatcher(iconPath, used.Dispose);
 
-            Assert.Equal(iconPath, await icon);
+            Assert.Equal(iconPath, await provider.GetIconPathAsync("minecraft:apple"));
             Assert.True(File.Exists(iconPath));
+            Assert.True(retries.Count > 0);
         }
 
         [Fact]
-        public async Task DeleteCacheFiles_FileInUseForAMoment_Deletes()
+        public void DeleteCacheFiles_FileInUseForAMoment_Deletes()
         {
             string file = _temp.WriteText("", "cache", "a.png");
-            Task delete;
-            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
-            {
-                delete = Task.Run(() => ItemIconProvider.DeleteCacheFiles(_temp.Combine("cache")), TestContext.Current.CancellationToken);
-                await Task.Delay(200, TestContext.Current.CancellationToken);
-            }
+            using var used = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var retries = new RetryWatcher(file, used.Dispose);
 
-            await delete;
+            ItemIconProvider.DeleteCacheFiles(_temp.Combine("cache"));
 
             Assert.False(File.Exists(file));
+            Assert.True(retries.Count > 0);
+        }
+
+        /// <summary>
+        /// ファイルが使用中で試し直す回数を数え、試し直すたびに処理を行う（使用中で失敗した後に、ファイルを放すため）。
+        /// </summary>
+        private sealed class RetryWatcher : IDisposable
+        {
+            private readonly string _path;
+
+            private readonly Action _onRetry;
+
+            private int _count;
+
+            public RetryWatcher(string path, Action onRetry)
+            {
+                _path = path;
+                _onRetry = onRetry;
+                ItemIconProvider.FileRetrying += OnRetrying;
+            }
+
+            public int Count => Volatile.Read(ref _count);
+
+            public void Dispose()
+            {
+                ItemIconProvider.FileRetrying -= OnRetrying;
+            }
+
+            private void OnRetrying(string path)
+            {
+                // 同時に動くほかのテストのファイルは数えない
+                if (path == _path)
+                {
+                    Interlocked.Increment(ref _count);
+                    _onRetry();
+                }
+            }
         }
 
         [Fact]
