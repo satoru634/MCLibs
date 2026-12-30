@@ -81,7 +81,8 @@ namespace MCToolsCommonLib.Utils
         {
             // 生成が終わっていないチャンクは、地形がまだ途中
             if ((NbtValueReader.GetString(chunk, "Status") is not ("minecraft:full" or "full"))
-                || (NbtValueReader.GetList(chunk, "sections") is not NbtList sectionTags))
+                || (NbtValueReader.GetList(chunk, "sections") is not NbtList sectionTags)
+                || !NbtValueReader.IsNumeric(chunk!["xPos"]) || !NbtValueReader.IsNumeric(chunk["zPos"]))
             {
                 return null;
             }
@@ -90,7 +91,7 @@ namespace MCToolsCommonLib.Utils
             foreach (NbtTag tag in sectionTags)
             {
                 // 壊れた section を空気とみなしたり、違う高さに置いたりすると、間違った地図になるので、チャンクごと読めないことにする
-                if ((tag is not NbtCompound sectionTag) || !NbtValueReader.IsNumeric(sectionTag["Y"]))
+                if ((tag is not NbtCompound sectionTag) || !TryGetSectionY(sectionTag, "Y", out int sectionY))
                 {
                     return null;
                 }
@@ -102,12 +103,11 @@ namespace MCToolsCommonLib.Utils
                 }
 
                 Section? section = ReadSection(NbtValueReader.GetCompound(sectionTag, "block_states"), NbtValueReader.GetCompound(sectionTag, "biomes"), isTransparent);
-                if (section == null)
+                if ((section == null) || !sections.TryAdd(sectionY, section))
                 {
+                    // 同じ高さの section が2つあるときも、どちらが正しいか分からない
                     return null;
                 }
-
-                sections[NbtValueReader.GetInt(sectionTag, "Y")] = section;
             }
 
             SurfaceColumn?[] columns = new SurfaceColumn?[ChunkSurface.Size * ChunkSurface.Size];
@@ -116,10 +116,10 @@ namespace MCToolsCommonLib.Utils
                 int minY = sections.Keys.Min() * SectionSize;
                 int topY = (sections.Keys.Max() * SectionSize) + SectionSize - 1;
                 long[]? heights = (NbtValueReader.GetCompound(chunk, "Heightmaps")?["WORLD_SURFACE"] as NbtLongArray)?.Value;
-                int heightBits = GetHeightmapBits(heights?.Length ?? 0);
 
-                // ハイトマップの値は、ワールドのいちばん下から数えた高さ
-                int worldMinY = NbtValueReader.GetInt(chunk, "yPos", sections.Keys.Min()) * SectionSize;
+                // ハイトマップの値は、ワールドのいちばん下（yPos）から数えた高さ。いちばん下が分からなければ使わない
+                int heightBits = TryGetSectionY(chunk, "yPos", out int worldMinSectionY) ? GetHeightmapBits(heights?.Length ?? 0) : 0;
+                int worldMinY = worldMinSectionY * SectionSize;
                 for (int i = 0; i < columns.Length; i++)
                 {
                     int startY = Math.Min(topY, maxY ?? topY);
@@ -133,6 +133,25 @@ namespace MCToolsCommonLib.Utils
             }
 
             return new ChunkSurface(NbtValueReader.GetInt(chunk, "xPos"), NbtValueReader.GetInt(chunk, "zPos"), columns);
+        }
+
+        /// <summary>
+        /// section の Y（16 ブロック単位の高さ）を読む。
+        /// </summary>
+        /// <param name="tag">値の入った compound</param>
+        /// <param name="key">キー</param>
+        /// <param name="sectionY">section の Y（読めなければ 0）</param>
+        /// <returns>読めたか（無い・数値でない・Minecraft で使える範囲（byte）の外なら false）</returns>
+        private static bool TryGetSectionY(NbtTag? tag, string key, out int sectionY)
+        {
+            sectionY = NbtValueReader.GetInt(tag, key, int.MinValue);
+            if (sectionY is >= sbyte.MinValue and <= sbyte.MaxValue)
+            {
+                return true;
+            }
+
+            sectionY = 0;
+            return false;
         }
 
         /// <summary>
@@ -188,10 +207,21 @@ namespace MCToolsCommonLib.Utils
                 return null;
             }
 
-            BlockState[] blocks = palette.Select(ReadBlockState).ToArray();
+            List<BlockState> blockList = [];
+            foreach (NbtTag tag in palette)
+            {
+                if (ReadBlockState(tag) is not BlockState block)
+                {
+                    return null;
+                }
+
+                blockList.Add(block);
+            }
+
+            BlockState[] blocks = blockList.ToArray();
             int bits = (blocks.Length == 1) ? 0 : Math.Max(4, GetBitCount(blocks.Length));
             long[] data = (blockStates?["data"] as NbtLongArray)?.Value ?? [];
-            if (blocks.Any(block => block.Name.Length == 0) || !IsValidData(data, bits, BlocksPerSection, blocks.Length))
+            if (!IsValidData(data, bits, BlocksPerSection, blocks.Length))
             {
                 return null;
             }
@@ -210,12 +240,26 @@ namespace MCToolsCommonLib.Utils
         }
 
         /// <summary>
-        /// palette の要素からブロックの状態を読む（ID が無ければ空文字）。
+        /// palette の要素からブロックの状態を読む。
         /// </summary>
-        private static BlockState ReadBlockState(NbtTag tag)
+        /// <returns>ブロックの状態（ID が無い・プロパティが文字列でないなど、壊れていれば null）</returns>
+        private static BlockState? ReadBlockState(NbtTag tag)
         {
-            return new BlockState(NbtValueReader.GetString(tag, "Name"),
-                NbtValueReader.GetCompound(tag, "Properties")?.OfType<NbtString>().ToDictionary(property => property.Name!, property => property.Value));
+            string name = NbtValueReader.GetString(tag, "Name");
+            if (name.Length == 0)
+            {
+                return null;
+            }
+
+            switch (tag["Properties"])
+            {
+                case null:
+                    return new BlockState(name);
+                case NbtCompound properties when properties.All(property => property is NbtString):
+                    return new BlockState(name, properties.OfType<NbtString>().ToDictionary(property => property.Name!, property => property.Value));
+                default:
+                    return null;
+            }
         }
 
         /// <summary>
