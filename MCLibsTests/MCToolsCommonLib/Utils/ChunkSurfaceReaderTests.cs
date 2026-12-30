@@ -217,6 +217,31 @@ namespace MCLibsTests.MCToolsCommonLib.Utils
             Assert.All([noData, shortData, outOfPalette, noPalette], section => Assert.Null(ChunkSurfaceReader.Read(TestChunk.Create([section]))));
         }
 
+        [Fact]
+        public void Read_BrokenSectionList_ReturnsNull()
+        {
+            // sections の要素が compound でない
+            NbtCompound chunk = TestChunk.Create([]);
+            chunk["sections"] = new NbtList("sections", [new NbtString("broken")], NbtTagType.String);
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+
+            // Y が無い・数値でない
+            NbtCompound section = TestChunk.Section(0, (_, _, _) => Stone);
+            chunk = TestChunk.Create([section]);
+            Assert.NotNull(ChunkSurfaceReader.Read(chunk));
+            section["Y"] = new NbtString("Y", "0");
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+            section.Remove("Y");
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+
+            // block_states が compound でない（無いときは明るさだけの section なので、読める）
+            section.Add(new NbtInt("Y", 0));
+            section["block_states"] = new NbtString("block_states", "broken");
+            Assert.Null(ChunkSurfaceReader.Read(chunk));
+            section.Remove("block_states");
+            Assert.NotNull(ChunkSurfaceReader.Read(chunk));
+        }
+
         private static (string Name, int Y) Top(ChunkSurface? surface) => (surface![0, 0]!.Block.Name, surface[0, 0]!.Y);
     }
 }
