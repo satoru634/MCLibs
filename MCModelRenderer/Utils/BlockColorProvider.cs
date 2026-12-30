@@ -41,9 +41,10 @@ namespace MCModelRenderer.Utils
             ["minecraft:air", "minecraft:cave_air", "minecraft:void_air", "minecraft:barrier", "minecraft:light", "minecraft:structure_void"];
 
         /// <summary>
-        /// 液体（テクスチャが半透明でも、透明にはしない）
+        /// 液体と、液体の入った大釜（テクスチャが半透明でも、透明にはしない）
         /// </summary>
-        private static readonly HashSet<string> LiquidBlocks = ["minecraft:water", "minecraft:bubble_column", "minecraft:lava"];
+        private static readonly HashSet<string> LiquidBlocks =
+            ["minecraft:water", "minecraft:bubble_column", "minecraft:lava", "minecraft:water_cauldron", "minecraft:lava_cauldron"];
 
         /// <summary>
         /// ゲームがバイオームの色を付けるバニラのブロック
