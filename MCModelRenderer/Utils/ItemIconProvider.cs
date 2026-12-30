@@ -31,21 +31,6 @@ namespace MCModelRenderer.Utils
     public sealed class ItemIconProvider : IDisposable
     {
         /// <summary>
-        /// 使用中のファイルの保存・削除を試す回数
-        /// </summary>
-        private const int FileAttempts = 10;
-
-        /// <summary>
-        /// 使用中のファイルの保存・削除を試し直すまでの時間（ミリ秒）
-        /// </summary>
-        private const int FileRetryDelay = 50;
-
-        /// <summary>
-        /// ファイルが使用中で保存・削除に失敗し、試し直す直前に、そのファイルのパスを知らせる（テスト用）。
-        /// </summary>
-        internal static event Action<string>? FileRetrying;
-
-        /// <summary>
         /// アイコンの大きさの最小値（<see cref="OffscreenModelRender"/> の最小値と同じ）
         /// </summary>
         public const int MinIconSize = 16;
@@ -772,36 +757,8 @@ namespace MCModelRenderer.Utils
         /// <param name="path">保存先</param>
         private static void SavePng(Mat<Vec4b> icon, string path)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             Cv2.ImEncode(".png", icon, out byte[] png);
-            string temporary = path + ".tmp";
-            for (int attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    File.WriteAllBytes(temporary, png);
-                    File.Move(temporary, path, true);
-                    return;
-                }
-                catch (IOException ex) when (IsFileInUse(ex) && (attempt < FileAttempts))
-                {
-                    FileRetrying?.Invoke(path);
-                    Thread.Sleep(FileRetryDelay);
-                }
-            }
-        }
-
-        /// <summary>
-        /// ファイルがほかの処理に使われているための例外か調べる。
-        /// </summary>
-        /// <remarks>
-        /// ウイルス対策ソフトなどが、書いたばかりのファイルを少しの間だけ開くことがあるので、このときだけ試し直す。
-        /// </remarks>
-        /// <param name="exception">例外</param>
-        /// <returns>使用中（ERROR_SHARING_VIOLATION・ERROR_LOCK_VIOLATION）なら true</returns>
-        private static bool IsFileInUse(IOException exception)
-        {
-            return (exception.HResult & 0xFFFF) is 32 or 33;
+            SafeFileWriter.Write(path, png);
         }
 
         /// <summary>
@@ -846,7 +803,7 @@ namespace MCModelRenderer.Utils
                     {
                         File.Delete(file);
                     }
-                    catch (IOException ex) when (IsFileInUse(ex))
+                    catch (IOException ex) when (SafeFileWriter.IsFileInUse(ex))
                     {
                         inUse.Add(file);
                     }
@@ -856,14 +813,13 @@ namespace MCModelRenderer.Utils
                     }
                 }
 
-                if ((inUse.Count == 0) || (attempt >= FileAttempts))
+                if ((inUse.Count == 0) || (attempt >= SafeFileWriter.Attempts))
                 {
                     return;
                 }
 
                 files = inUse;
-                files.ForEach(file => FileRetrying?.Invoke(file));
-                Thread.Sleep(FileRetryDelay);
+                SafeFileWriter.WaitForRetry(files);
             }
         }
     }
