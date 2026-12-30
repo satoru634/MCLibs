@@ -91,6 +91,20 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Theory]
+        [InlineData("""{ "north": { "texture": "#particle" } }""", 0, true)]                            // 草・花のような、立っている板
+        [InlineData("""{ "north": { "texture": "#particle" } }""", 270, false)]                         // 回すと上を向く
+        [InlineData("""{ "north": { "texture": "#particle" }, "up": { "texture": "#none" } }""", 0, false)]   // 上の面はあるが、テクスチャが決まらない
+        public void Find_IsUpright_OnlyWhenNoFaceLooksUp(string faces, int x, bool expected)
+        {
+            TopTexture? top = Find(Variant("m", x), new()
+            {
+                ["m"] = $$"""{ "textures": { "particle": "block/p" }, "elements": [ { "from": [0, 0, 8], "to": [16, 16, 8], "faces": {{faces}} } ] }""",
+            });
+
+            Assert.Equal(("block/p", expected), (top?.Texture, top?.IsUpright));
+        }
+
+        [Theory]
         [InlineData("top", "block/t")]
         [InlineData("bottom", "block/b")]
         [InlineData("other", "block/t")]   // 合うものが無ければ、最初のもの
