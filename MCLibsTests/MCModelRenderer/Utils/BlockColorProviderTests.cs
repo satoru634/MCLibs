@@ -29,6 +29,8 @@ namespace MCLibsTests.MCModelRenderer.Utils
                 AddBlock(zip, "minecraft:spruce_leaves", Color(Gray));
                 AddBlock(zip, "minecraft:azalea_leaves", Color(Gray));
                 AddBlock(zip, "minecraft:water", Color(Gray, 100));
+                AddBlock(zip, "minecraft:water_cauldron", Color(Gray, 100));
+                AddBlock(zip, "minecraft:lava_cauldron", Color(0xD45A12, 100), tinted: false);
                 AddBlock(zip, "minecraft:barrier", Color(0xFF0000));
                 AddBlock(zip, "minecraft:glass", Color(0xFFFFFF, 100));
 
@@ -157,6 +159,15 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal(Tinted(0x778899), Get(provider, "minecraft:water", "minecraft:colored"));
             Assert.Equal(Tinted(0x619961), Get(provider, "minecraft:spruce_leaves", "minecraft:colored"));   // いつも同じ色
             Assert.Equal(Gray, Get(provider, "minecraft:azalea_leaves", "minecraft:colored"));               // 色を付けない葉
+        }
+
+        [Fact]
+        public void GetColor_TranslucentLiquidInCauldron_IsNotTransparent()
+        {
+            using var provider = CreateProvider();
+
+            Assert.Equal(Tinted(0x778899), Get(provider, "minecraft:water_cauldron", "minecraft:colored"));
+            Assert.Equal(0xD45A12, Get(provider, "minecraft:lava_cauldron", "minecraft:colored"));
         }
 
         [Fact]
