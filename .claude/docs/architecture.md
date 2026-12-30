@@ -19,6 +19,7 @@ MCLibs.sln
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
 | `BaseData/` | `Point3D`、`PointXZ`、`PointRange`、`EntityInfoBase`、`InventoryItem` | 座標・範囲判定・エンティティ/インベントリのデータ型（`InventoryItem`・`EntityInfoBase.ItemInfo` は MCItemViewer などのために残しているが、MCALib では使わない） |
+| | `BlockState`、`ChunkSurface`、`SurfaceColumn` | ブロックの状態（ID とプロパティ。値で比べるので辞書のキーに使える）と、チャンクの表面（16×16 列） |
 | | `ItemStackInfo`、`ItemEnchantment` | アイテム1つ分の情報（ID・個数・`tag` の文字列・付けた名前・エンチャントの一覧・耐久値の減り）。NBT からは `IItemStackReader` で作る |
 | `Common/` | `CommonLib` | 静的ヘルパー。JSON/CSV 読み書き、バージョン比較（`CompareVersion`）、バージョン検出（`GetMinecraftProgramFiles` / `GetMinecraftProgramFilePath`）、ワールド/ディメンション一覧、NBT 文字列化など |
 | | `ImageProcessing` | OpenCV の `Mat<Vec4b>` に対する重ね合わせ・色の乗算・マスク生成 |
@@ -30,6 +31,7 @@ MCLibs.sln
 | | `ItemBaseViewModel<T>`、`NotifyInfo`、`ProgressInfo` | UI バインド用の小さなデータ型 |
 | `Utils/` | `JarLoader` | クライアント jar（zip）から JSON・画像・ファイル一覧を読み込む基底クラス。`GetTranslation(key[, languageCode])` で言語キーの翻訳を引く（jar の `assets/*/lang/<言語>.json` をまとめて読み、jar の名前空間のファイルを優先。バニラの英語以外は `assets/objects` から。無いキーは `en_us`、それでも無ければ null）。`GetModVersion` で `mods.toml` の `version` を返す |
 | | `MCRegion` | リージョンファイル（.mca）からチャンクの NBT を取得。`ReadFile` は読み込み専用で開き、ほかのプロセスの読み書き・削除を妨げない（Minecraft がワールドを開いている間も読める）。`GetChunkData` はチャンクが無いときも読めないときも null、`TryGetChunkData` は読めない（ヘッダーが途中で切れている・位置や長さが割り当てられたセクターやファイルの外を指す・ZLib 以外の圧縮形式・圧縮や NBT が壊れている）ときに false を返して区別する。0 バイトのファイルは Minecraft と同じく空のリージョン |
+| | `ChunkSurfaceReader` | ブロックのリージョンファイル（`region/`）のチャンクから、上から見たときのブロック・高さ・バイオーム・水の深さを読む（地図用。「地形の読み込み」の節） |
 | | `ModCollector`、`ResourcePackInfo` | MOD jar・リソースパックの収集と検索。`ModCollector.GetModVersion(名前空間)` で MOD のバージョンを返す |
 | | `ConvertJsonValue` | JSON 値（`object`）を int/double/string に変換 |
 
@@ -140,6 +142,16 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 2. **順番**：`Entries` はファイルの順のままで、新しい順です。
 3. **種類と人**：`CivilRegistryEntry` は翻訳キーから種類（`Kind`）を決め、引数から人（`People`。名前と、あれば UUID）を読みます。翻訳キーの引数（名前の無いモブの種類・道具）は人として扱いません。JSON として読めない記録も捨てず、「その他」にして文字列をそのまま出します。
 4. **文**：`CivilRegistryTranslator` が表示言語（`MCAStrings.Culture`）で文にします。`GetText` は1つの文字列、`GetParts` は名前とそれ以外に分けた部分です（利用側で名前をリンクにするため）。訳が無いときは「`<翻訳キー> (<名前>, <名前>)`」にします。バニラの jar は `JarLoader` で渡します（バージョンも渡す。英語以外の訳をアセットから探すため）。
+
+## 地形の読み込み（`ChunkSurfaceReader`）
+
+`MCRegion.TryGetChunkData` で取得したチャンクの NBT を `ChunkSurfaceReader.Read(chunk, isTransparent, maxY)` に渡すと、各列のいちばん上のブロックが `ChunkSurface` で返ります（1.18 以降の形式だけ）。
+
+- **探し方**：`Heightmaps.WORLD_SURFACE` の高さから下へ、空気と透明なブロックを飛ばして探します。どのブロックが透明かは、呼び出し側が `isTransparent` で決めます（空気と水については尋ねない）。
+- **ハイトマップのビット数**：ワールドの高さで変わるので、配列の長さから求めます。11 ビットと 12 ビットは同じ長さになり区別できないため、1つに決まる 10 ビットまでを使い、それ以外は（ハイトマップが無いときも）いちばん上から探します。
+- **天井のあるディメンション**：`maxY` を渡すと、その高さから下を探します。
+- **水**：水は透明にせず、水面を `minecraft:water` として返し、水のブロックが続く数を `WaterDepth` に入れます。海草・昆布と、透明で `waterlogged` のブロックも水とみなします。透明でない `waterlogged` のブロック（ハーフブロックなど）は、そのブロックを返します。
+- **返す値**：出すブロックが無い列（奈落まで空気）は null です。生成が終わっていない（`Status` が `full` でない）チャンク・1.17 以前の形式・壊れているチャンクは、チャンクごと null を返します。バイオームだけが読めないときは空文字にして、地形は返します。
 
 ## SNBT の書き方（`SnbtWriter`）
 
