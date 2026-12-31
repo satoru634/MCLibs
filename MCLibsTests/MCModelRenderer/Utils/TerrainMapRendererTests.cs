@@ -407,6 +407,41 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public async Task RenderAsync_CanceledWithoutRegions_ReturnsCanceled()
+        {
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            var progress = new ProgressList();
+
+            TerrainMapResult result = await CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(0, 0), progress, cancellation.Token);
+
+            Assert.True(result.IsCanceled);
+            Assert.Empty(progress.Values);
+        }
+
+        [Fact]
+        public void DeleteImages_CannotListFolder_ReturnsFolder()
+        {
+            Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows のアクセス権を使う");
+            var folder = Directory.CreateDirectory(_cache);
+            using var user = WindowsIdentity.GetCurrent();
+            var rule = new FileSystemAccessRule(user.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+            DirectorySecurity security = folder.GetAccessControl();
+            security.AddAccessRule(rule);
+            folder.SetAccessControl(security);
+            try
+            {
+                Assert.Equal([_cache], TerrainMapRenderer.DeleteImages(_cache));
+            }
+            finally
+            {
+                // 後片付けで消せるように戻す
+                security.RemoveAccessRule(rule);
+                folder.SetAccessControl(security);
+            }
+        }
+
+        [Fact]
         public async Task DeleteImages_InUse_ReturnsFileAndDeletesOthers()
         {
             CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
