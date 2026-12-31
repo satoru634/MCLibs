@@ -406,6 +406,32 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Empty(TerrainMapRenderer.DeleteImages(Path.Combine(_cache, "none")));
         }
 
+        /// <remarks>
+        /// リージョンが1つのとき、進捗の 1 は、最後の行を描いたとき（保存する前）と、保存した後の2回知らせる。
+        /// </remarks>
+        [Theory]
+        [InlineData(1, 0)]
+        [InlineData(2, 1)]
+        public async Task RenderAsync_CanceledAtCompletion_ReturnsCanceled(int completionCount, int expectedTiles)
+        {
+            CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
+            using var cancellation = new CancellationTokenSource();
+            ProgressList? progress = null;
+            progress = new ProgressList(() =>
+            {
+                if (progress!.Values.Count(value => value == 1) == completionCount)
+                {
+                    cancellation.Cancel();
+                }
+            });
+
+            TerrainMapResult result = await CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(0, 0), progress, cancellation.Token);
+
+            Assert.True(result.IsCanceled);
+            Assert.Equal(expectedTiles, result.Tiles.Count);
+            Assert.Equal(expectedTiles == 1, Directory.Exists(_cache));
+        }
+
         [Fact]
         public async Task RenderAsync_CanceledWithoutRegions_ReturnsCanceled()
         {

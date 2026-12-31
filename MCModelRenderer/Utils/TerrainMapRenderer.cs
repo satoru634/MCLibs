@@ -224,7 +224,7 @@ namespace MCModelRenderer.Utils
             if (regions.Count == 0)
             {
                 progress?.Report(1);
-                return new TerrainMapResult([], []);
+                return new TerrainMapResult([], []) { IsCanceled = cancellationToken.IsCancellationRequested };
             }
 
             List<TerrainTile> tiles = [];
@@ -246,7 +246,7 @@ namespace MCModelRenderer.Utils
                     {
                         isRendered = true;
                         byte[]? image = RenderRegion(x, z, row => progress?.Report((i + (row / (double)ChunksPerRegion)) / regions.Count), cancellationToken);
-                        if (image == null)
+                        if ((image == null) || cancellationToken.IsCancellationRequested)
                         {
                             return new TerrainMapResult(tiles, failed) { IsCanceled = true };
                         }
@@ -269,7 +269,8 @@ namespace MCModelRenderer.Utils
                 _colors.Save();
             }
 
-            return new TerrainMapResult(tiles, failed);
+            // 最後の進捗を知らせたところでキャンセルされたときも、キャンセルとして知らせる
+            return new TerrainMapResult(tiles, failed) { IsCanceled = cancellationToken.IsCancellationRequested };
         }
 
         /// <summary>
