@@ -37,7 +37,8 @@ namespace MCModelRenderer.Utils
     /// </summary>
     /// <param name="Tiles">画像（リージョンファイルが無いところは入らない）</param>
     /// <param name="FailedRegionFiles">画像を作れなかった（開けない・画像を保存できない）リージョンファイルのパス</param>
-    public sealed record TerrainMapResult(IReadOnlyList<TerrainTile> Tiles, IReadOnlyList<string> FailedRegionFiles);
+    /// <param name="IsCanceled">キャンセルされたか（<paramref name="Tiles"/> には、それまでに用意できた画像だけが入る）</param>
+    public sealed record TerrainMapResult(IReadOnlyList<TerrainTile> Tiles, IReadOnlyList<string> FailedRegionFiles, bool IsCanceled = false);
 
     /// <summary>
     /// ブロックのリージョンファイル（region/r.&lt;x&gt;.&lt;z&gt;.mca）から、上から見た地形の画像を作る
@@ -126,18 +127,72 @@ namespace MCModelRenderer.Utils
         /// </summary>
         /// <remarks>
         /// 新しく作った画像があれば、求めたブロックの色も保存する（<see cref="BlockColorProvider.Save"/>）。
+        /// キャンセルされたときは例外にせず、<see cref="TerrainMapResult.IsCanceled"/> で知らせる（別のスレッドの処理から例外を出すと、デバッガーがそこで止まるため）。
         /// </remarks>
         /// <param name="corner1">範囲の角の1つ（ブロック座標。両端を含む）</param>
         /// <param name="corner2">範囲の対角の角（<paramref name="corner1"/> との大小は問わない）</param>
         /// <param name="progress">進捗（0～1）</param>
         /// <param name="cancellationToken">キャンセル（チャンクを1つ読むごとに確かめる。作り終えた画像は残る）</param>
         /// <returns>画像</returns>
-        /// <exception cref="OperationCanceledException">キャンセルされたとき</exception>
         public async Task<TerrainMapResult> RenderAsync(PointXZ corner1, PointXZ corner2, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(corner1);
             ArgumentNullException.ThrowIfNull(corner2);
-            return await Task.Run(() => Render(corner1, corner2, progress, cancellationToken), cancellationToken);
+            return await Task.Run(() => Render(corner1, corner2, progress, cancellationToken), CancellationToken.None);
+        }
+
+        /// <summary>
+        /// チャンクの、上から見たブロック（地図に描いているもの）を、別のスレッドで読む。
+        /// </summary>
+        /// <remarks>
+        /// 画像には入っていない、位置ごとのブロック・高さ・バイオームを調べるため。呼ぶたびにリージョンファイルを読む。
+        /// </remarks>
+        /// <param name="chunkX">チャンクの X 座標（ブロックの X 座標 ÷ 16）</param>
+        /// <param name="chunkZ">チャンクの Z 座標（ブロックの Z 座標 ÷ 16）</param>
+        /// <param name="cancellationToken">キャンセル（読み始める前に確かめる）</param>
+        /// <returns>表面。チャンクが無い・読めないときは null</returns>
+        /// <exception cref="OperationCanceledException">キャンセルされたとき</exception>
+        /// <exception cref="ObjectDisposedException">ブロックの色を破棄した後に呼んだ</exception>
+        public async Task<ChunkSurface?> ReadChunkAsync(int chunkX, int chunkZ, CancellationToken cancellationToken = default)
+        {
+            return await Task.Run(() =>
+            {
+                try
+                {
+                    using var region = new MCRegion();
+                    region.ReadFile(GetRegionPath(ToRegion(chunkX * ChunkSurface.Size), ToRegion(chunkZ * ChunkSurface.Size)));
+                    return ReadSurface(region, chunkX, chunkZ);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            }, cancellationToken);
+        }
+
+        /// <summary>
+        /// 保存した画像を消す（画像を作っている間は呼ばないこと。消した後に保存されてしまう）。
+        /// </summary>
+        /// <param name="cacheDirectory">画像を保存したフォルダ（無ければ何もしない。画像と、その情報のファイルだけを消す）</param>
+        /// <returns>消せなかったファイル（フォルダの中を調べられなかったときは、そのフォルダ）</returns>
+        public static IReadOnlyList<string> DeleteImages(string cacheDirectory)
+        {
+            if (!Directory.Exists(cacheDirectory))
+            {
+                return [];
+            }
+
+            try
+            {
+                return Directory.GetFiles(cacheDirectory, "r.*.*")
+                    .Where(path => Path.GetExtension(path) is ".png" or ".json")
+                    .Where(path => !BlockColorProvider.DeleteCacheFile(path))
+                    .ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return [cacheDirectory];
+            }
         }
 
         /// <summary>
@@ -168,7 +223,11 @@ namespace MCModelRenderer.Utils
             bool isRendered = false;
             for (int i = 0; i < regions.Count; i++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new TerrainMapResult(tiles, failed, true);
+                }
+
                 (int x, int z) = regions[i];
                 string imagePath = GetImagePath(x, z);
                 try
@@ -177,7 +236,12 @@ namespace MCModelRenderer.Utils
                     if (!IsCached(imagePath, info))
                     {
                         isRendered = true;
-                        byte[] image = RenderRegion(x, z, row => progress?.Report((i + (row / (double)ChunksPerRegion)) / regions.Count), cancellationToken);
+                        byte[]? image = RenderRegion(x, z, row => progress?.Report((i + (row / (double)ChunksPerRegion)) / regions.Count), cancellationToken);
+                        if (image == null)
+                        {
+                            return new TerrainMapResult(tiles, failed, true);
+                        }
+
                         SaveImage(imagePath, image, info);
                     }
 
@@ -206,8 +270,8 @@ namespace MCModelRenderer.Utils
         /// <param name="regionZ">リージョンの Z 座標</param>
         /// <param name="onRowCompleted">チャンクを1行描くごとに、描いた行の数を知らせる処理</param>
         /// <param name="cancellationToken">キャンセル</param>
-        /// <returns>PNG</returns>
-        private byte[] RenderRegion(int regionX, int regionZ, Action<int> onRowCompleted, CancellationToken cancellationToken)
+        /// <returns>PNG。キャンセルされたときは null</returns>
+        private byte[]? RenderRegion(int regionX, int regionZ, Action<int> onRowCompleted, CancellationToken cancellationToken)
         {
             using var region = new MCRegion();
             region.ReadFile(GetRegionPath(regionX, regionZ));
@@ -221,7 +285,11 @@ namespace MCModelRenderer.Utils
             {
                 for (int chunkX = 0; chunkX < ChunksPerRegion; chunkX++)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return null;
+                    }
+
                     ChunkSurface? surface = ReadSurface(region, chunkX, chunkZ);
                     for (int x = 0; x < ChunkSurface.Size; x++)
                     {
@@ -264,7 +332,12 @@ namespace MCModelRenderer.Utils
                 region.ReadFile(GetRegionPath(regionX, regionZ - 1));
                 for (int chunkX = 0; chunkX < ChunksPerRegion; chunkX++)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        // 呼び出し側が、最初のチャンクを描く前に確かめて止まる
+                        break;
+                    }
+
                     ChunkSurface? surface = ReadSurface(region, chunkX, ChunksPerRegion - 1);
                     for (int x = 0; x < ChunkSurface.Size; x++)
                     {

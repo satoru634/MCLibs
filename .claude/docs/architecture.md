@@ -68,7 +68,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `McaModVersion` | MCA の jar のバージョン（`7.6.12+1.20.1` など）の解析と比較（SemVer の規則。`+` 以降は比べず、`-beta.N` は正式版より前。プレリリース・ビルドメタデータは英数字と `-` の空でない識別子だけを受け付ける）。`V1DataFormat`（7.7.0-beta.1）は新しい形式になった最初の版、`LayeredSkin`（7.6.28-beta.1）はスキンの顔と髪の構成が変わった最初の版 |
 | | `MarriageObstacle` | 村人が結婚できない理由（大人ではない・結婚・婚約・約束・好みが合わない・親族）。`MarriageCandidateFinder` が返す |
 | | `McaDataFormat` | 村人のデータの形式（`Legacy`＝A 形式 7.6.12〜7.6.27、`Transitional`＝B 形式 7.6.28-beta、`V1`＝C 形式 7.7.x、`Unknown`＝`MCADataVersion` が 2 以上） |
-| | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`。村の `reputation` から求める MCA の計算）・配り切れていない好感度（`UnspentHearts`）・住民の好感度の合計（`ResidentHearts`。`VillagerInfoGenerator` が村人から集計する）と、その2つを足した総好感度（`GetTotalHearts`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
+| | `VillageInfo` | 村 ID・名前・範囲（`LeftTop` / `RightBottom`）・中心・人口・衛兵数・衛兵率・住民登録の人数・ベッドの数・建物の種類ごとの数（`BuildingCounts`）・建物の種類と位置（`Buildings`。`VillageBuilding`）・プレイヤーごとの総好感度（`Reputation`、`GetReputation`。村の `reputation` から求める MCA の計算）・配り切れていない好感度（`UnspentHearts`）・住民の好感度の合計（`ResidentHearts`。`VillagerInfoGenerator` が村人から集計する）と、その2つを足した総好感度（`GetTotalHearts`）。`mca_villages.dat` の村1件の NBT から作る（キーが無くても例外にしない）。建物が無い村は範囲が決まらないので `HasRange` が false で、座標は (0, 0, 0)。人口・衛兵は `VillagerInfoGenerator` が村人から集計する |
 | | `ScannedEntity`、`EntityScanResult` | `EntityScanner` が見つけたエンティティ1体（ID・UUID・名前・座標・乗り物の ID と UUID・乗り物・NBT そのもの）と、読み込みの結果（エンティティの一覧・座標が読めず読み飛ばした数・開けなかったリージョンファイル） |
 | | `MCAVillagerInfoMap`、`VillageInfoMap`、`CsvExtraColumn<T>` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`、`generation`）は末尾にある。`generation`（世代）は、コンストラクタに家系図（`FamilyTree`）を渡したときだけ値を出す（`VillagerInfoGenerator` は読み込んだ家系図を渡す。家系図にいない村人は空）。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range`・`total_hearts` を足した（`reputation` は MCA の計算、`total_hearts` は住民の好感度の合計＋配り切れていない好感度）。どちらも、利用側が持つデータの列（`CsvExtraColumn<T>`。列の名前と、1行のデータから値を求める処理）をコンストラクタに渡すと、決まった列（`ColumnCount` 列。村人 43・村 20）の後ろに渡した順で足す（値が null なら空） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、家系図の読み込み（`FamilyTree`）、村・村人の検索、CSV・スキンの出力。`IDisposable` |
@@ -272,7 +272,7 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 - `ClearCacheAsync` は、先に頼まれた処理が終わってから、キャッシュのフォルダとその下のフォルダの PNG ファイルを消す（ほかの大きさのアイコンも消す）。jar の中身（アイテムの一覧・表示名・追加した MOD）を読み直すよう、覚えている結果と読み込み部品（モデル・表示名・`ModCollector`）も捨てる。
   - キャッシュを消した回数をすべてのインスタンスで共有し、ほかのインスタンスは次にアイコンや表示名を頼まれたときに回数の違いに気づいて、同じように捨てる（同じフォルダを使うインスタンスが、消えたファイルのパスを返さないため）。読み込み部品は jar を開いたままにしないので、捨てる前でも jar を差し替えられる。消す処理を待ち行列に入れてから回数を増やすので、回数の違いに気づいたインスタンスのアイコンの処理は、必ず消した後に行われる。消す処理は、その前にインスタンスを破棄しても行う。
 - 読み込みと描画は、すべてのインスタンスで共有する1本の STA スレッド（バックグラウンド）で、頼まれた順に行う（`BlockingCollection` の待ち行列）。描画の部品はアイコンの大きさごとに1つだけ作る（作れなければ、その大きさのブロックのアイコンは作らない）。1つのアイテムで例外になったときは、そのアイテムだけ null にする。
-- `GetItemName`・`GetEnchantmentName`・`GetEntityName` は、名前空間の jar の `JarLoader.GetTranslation` で `item.<ns>.<名前>`（無ければ `block.<ns>.<名前>`）・`enchantment.<ns>.<名前>`・`entity.<ns>.<名前>` を引く（呼んだスレッドで動く）。
+- `GetItemName`・`GetEnchantmentName`・`GetEntityName`・`GetBiomeName` は、名前空間の jar の `JarLoader.GetTranslation` で `item.<ns>.<名前>`（無ければ `block.<ns>.<名前>`）・`enchantment.<ns>.<名前>`・`entity.<ns>.<名前>`・`biome.<ns>.<名前>` を引く（呼んだスレッドで動く）。
 - `Dispose` の後に作り終えていない処理は、作らずに null にする。モデルの読み込み部品は、アイコンを作るスレッドで破棄する。
 - 1.20.1 のバニラの jar では、言語ファイルにある ID 1401 個のうち 1175 個のアイコンを作れた（1個あたり約 100 ms。ほとんどがモデルの読み込み）。作れない 226 個は、ほとんどがアイテムではないブロック（壁の看板・植木鉢の花・作物など）と、`builtin/entity` のアイテム。作者の環境の MOD（名前空間ごとに先頭 15 個、942 個）では 722 個を作れた。
 - PNG の保存と、`ClearCacheAsync` での削除は、ファイルが使用中のときだけ 50 ms おきに10回まで試す。ウイルス対策ソフトなどが、書いたばかりのファイルを少しの間だけ開くことがあるため（試し直さないと、消して作り直したときに約1%が失敗した）。試しても保存できなければ、アイコンを作れなかったものとして null を返す。
@@ -297,5 +297,8 @@ MCA Reborn は 7.7.0 で村人の NBT の形式を変えました（キー名の
 - 画像は `r.<x>.<z>.png`（`maxY` を指定したときは `r.<x>.<z>.y<maxY>.png`）で、同じ名前の `.json` に、リージョンファイルの大きさ・更新日時、jar の一覧と色の求め方を表す値、画像の作り方のバージョンを入れる。どれかが変わったら作り直す。作り方を変えたら `FormatVersion` を増やす。
 - 北隣のリージョンだけが変わったときは作り直さない（上端の1行の明るさにしか関わらないため）。
 - 新しく描いたときは、最後に `BlockColorProvider.Save` を呼ぶ。使用中で読めない jar があったときは、画像は作るが `.json` を残さず、次に作り直す。
+- キャンセルされたときは例外にせず、`TerrainMapResult.IsCanceled` を true にして返す（別のスレッドの処理から例外を出すと、デバッガーがそこで止まるため）。
+- 保存した画像は `DeleteImages(フォルダ)` で消す。画像を作っている間は呼ばないこと。
 - 利用側は、画像を `BitmapCacheOption.OnLoad` で読むこと。ファイルを開いたままにすると、作り直した画像を保存できない。
 - 速さ（作者の環境）：1リージョンあたり約 0.5 秒（20 リージョンで約 10 秒）。保存した画像を使うときは 20 リージョンで約 10 ミリ秒。
+- 画像に入っていない、位置ごとのブロック・高さ・バイオームは、`ReadChunkAsync(チャンクの X, Z)` で読む（呼ぶたびにリージョンファイルを読むので、結果は利用側で使い回す）。

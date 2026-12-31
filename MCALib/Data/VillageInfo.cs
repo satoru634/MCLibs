@@ -98,6 +98,11 @@ namespace MCALib.Data
         public Dictionary<string, int> BuildingCounts { get; set; }
 
         /// <summary>
+        /// 建物の種類と位置（<c>buildings</c> の順）
+        /// </summary>
+        public IReadOnlyList<VillageBuilding> Buildings { get; set; }
+
+        /// <summary>
         /// プレイヤーの UUID ごとの総好感度
         /// </summary>
         /// <remarks>
@@ -144,6 +149,7 @@ namespace MCALib.Data
             Beds = 0;
             ResidentHomeUuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             BuildingCounts = new Dictionary<string, int>();
+            Buildings = [];
             Reputation = new Dictionary<string, int>();
             UnspentHearts = new Dictionary<string, int>();
             ResidentHearts = new Dictionary<string, int>();
@@ -167,7 +173,8 @@ namespace MCALib.Data
             // 建物は compound の要素だけを数える（文字列などの要素は建物にしない）
             List<NbtCompound> buildings = NbtValueReader.GetList(village, "buildings")?.OfType<NbtCompound>().ToList() ?? new List<NbtCompound>();
             SetRange(buildings);
-            BuildingCounts = CountBuildings(buildings);
+            Buildings = buildings.Select(ReadBuilding).ToList();
+            BuildingCounts = Buildings.GroupBy(building => building.Type).ToDictionary(group => group.Key, group => group.Count());
             UnspentHearts = ReadUnspentHearts(NbtValueReader.GetCompound(village, "unspentHearts"));
             Reputation = SumReputation(NbtValueReader.GetCompound(village, "reputation"), UnspentHearts);
         }
@@ -281,25 +288,17 @@ namespace MCALib.Data
         }
 
         /// <summary>
-        /// 建物の種類ごとの数を数える。
+        /// 建物1件を読む。
         /// </summary>
-        /// <param name="buildings">建物の一覧</param>
-        /// <returns>建物の種類ごとの数</returns>
-        private static Dictionary<string, int> CountBuildings(List<NbtCompound> buildings)
+        /// <param name="building">建物の NBT</param>
+        /// <returns>建物</returns>
+        private static VillageBuilding ReadBuilding(NbtCompound building)
         {
-            Dictionary<string, int> counts = new Dictionary<string, int>();
-            foreach (NbtCompound building in buildings)
-            {
-                string type = NbtValueReader.GetString(building, "type");
-                if (string.IsNullOrEmpty(type))
-                {
-                    type = DefaultBuildingType;
-                }
-
-                counts[type] = counts.GetValueOrDefault(type) + 1;
-            }
-
-            return counts;
+            string type = NbtValueReader.GetString(building, "type");
+            return new VillageBuilding(
+                string.IsNullOrEmpty(type) ? DefaultBuildingType : type,
+                new Point3D(NbtValueReader.GetInt(building, "pos0X"), NbtValueReader.GetInt(building, "pos0Y"), NbtValueReader.GetInt(building, "pos0Z")),
+                new Point3D(NbtValueReader.GetInt(building, "pos1X"), NbtValueReader.GetInt(building, "pos1Y"), NbtValueReader.GetInt(building, "pos1Z")));
         }
 
         /// <summary>
