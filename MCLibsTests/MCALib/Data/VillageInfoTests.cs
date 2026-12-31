@@ -126,6 +126,18 @@ namespace MCLibsTests.MCALib.Data
         }
 
         [Fact]
+        public void Constructor_Nbt_ReadsBuildingTypesAndPositions()
+        {
+            var village = TestMCA.CreateVillageNbt(1, "Alpha", [], ("inn", (-5, 60, 7), (3, 70, 12)), ("", (20, 1, 2), (21, 3, 4)));
+
+            var info = new VillageInfo(village);
+
+            Assert.Equal(["inn: (-5, 60, 7) - (3, 70, 12)", $"{VillageInfo.DefaultBuildingType}: (20, 1, 2) - (21, 3, 4)"],
+                info.Buildings.Select(b => $"{b.Type}: ({b.Min.X}, {b.Min.Y}, {b.Min.Z}) - ({b.Max.X}, {b.Max.Y}, {b.Max.Z})"));
+            Assert.Empty(new VillageInfo().Buildings);
+        }
+
+        [Fact]
         public void Constructor_Nbt_BuildingWithoutType_CountsAsDefaultType()
         {
             var village = TestMCA.CreateVillageNbt(1, "Alpha", [], ("house", (0, 0, 0), (1, 1, 1)));

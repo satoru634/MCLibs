@@ -263,6 +263,19 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public async Task ReadChunkAsync_ReturnsSurface()
+        {
+            CreateRegion(-1, 0, (30, 2, Chunk((x, z) => x - z + 3)));
+            TerrainMapRenderer renderer = CreateRenderer();
+
+            ChunkSurface? surface = await renderer.ReadChunkAsync(-2, 2, TestContext.Current.CancellationToken);
+
+            Assert.Equal(("minecraft:stone", 6), (surface![5, 2]!.Block.Name, surface[5, 2]!.Y));
+            Assert.Null(await renderer.ReadChunkAsync(-1, 2, TestContext.Current.CancellationToken));    // チャンクが無い
+            Assert.Null(await renderer.ReadChunkAsync(40, 2, TestContext.Current.CancellationToken));    // リージョンが無い
+        }
+
+        [Fact]
         public async Task RenderAsync_RegionDirectoryMissing_ReturnsNothing()
         {
             Directory.Delete(_region);
@@ -340,16 +353,69 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
-        public async Task RenderAsync_Canceled_ThrowsAndSavesNothing()
+        public async Task RenderAsync_Canceled_ReturnsCanceledAndSavesNothing()
         {
             CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
             using var cancellation = new CancellationTokenSource();
             var progress = new ProgressList(cancellation.Cancel);   // 1行描いたところでキャンセルする
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(0, 0), progress, cancellation.Token));
+            TerrainMapResult result = await CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(0, 0), progress, cancellation.Token);
 
+            Assert.True(result.IsCanceled);
+            Assert.Empty(result.Tiles);
+            Assert.Empty(result.FailedRegionFiles);
             Assert.False(Directory.Exists(_cache));
+
+            // 始める前にキャンセルされていても、例外にしない
+            Assert.True((await CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(0, 0), null, cancellation.Token)).IsCanceled);
+        }
+
+        [Fact]
+        public async Task RenderAsync_CanceledAtSecondRegion_KeepsFirstImage()
+        {
+            CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
+            CreateRegion(1, 0, (0, 0, Chunk((_, _) => 0)));
+            using var cancellation = new CancellationTokenSource();
+            ProgressList? progress = null;
+            progress = new ProgressList(() =>
+            {
+                if (progress!.Values[^1] > 0.5)
+                {
+                    cancellation.Cancel();
+                }
+            });
+
+            TerrainMapResult result = await CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(512, 0), progress, cancellation.Token);
+
+            Assert.True(result.IsCanceled);
+            Assert.True(File.Exists(Assert.Single(result.Tiles).ImagePath));
+        }
+
+        [Fact]
+        public async Task DeleteImages_DeletesOnlyImagesAndInfo()
+        {
+            CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
+            string path = Assert.Single((await RenderAsync(CreateRenderer())).Tiles).ImagePath;
+            string other = Path.Combine(_cache, "memo.png");
+            File.WriteAllText(other, "");
+
+            Assert.Empty(TerrainMapRenderer.DeleteImages(_cache));
+
+            Assert.Equal([other], Directory.GetFiles(_cache));
+            Assert.False(File.Exists(path));
+            Assert.Empty(TerrainMapRenderer.DeleteImages(Path.Combine(_cache, "none")));
+        }
+
+        [Fact]
+        public async Task DeleteImages_InUse_ReturnsFileAndDeletesOthers()
+        {
+            CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
+            string path = Assert.Single((await RenderAsync(CreateRenderer())).Tiles).ImagePath;
+            using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+            Assert.Equal([path], TerrainMapRenderer.DeleteImages(_cache));
+
+            Assert.Equal([path], Directory.GetFiles(_cache));
         }
 
         /// <summary>

@@ -42,7 +42,8 @@ namespace MCLibsTests.MCModelRenderer.Utils
                       "block.minecraft.wheat": "Wheat Crops",
                       "item.minecraft.wheat": "Wheat",
                       "enchantment.minecraft.sharpness": "Sharpness",
-                      "entity.minecraft.iron_golem": "Iron Golem"
+                      "entity.minecraft.iron_golem": "Iron Golem",
+                      "biome.minecraft.plains": "Plains"
                     }
                     """);
 
@@ -612,6 +613,18 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal(expected, provider.GetEntityName(entityId, languageCode));
         }
 
+        [Theory]
+        [InlineData("minecraft:plains", "Plains")]
+        [InlineData("minecraft:apple", null)]                     // アイテムの名前は使わない
+        [InlineData("othermod:plains", null)]
+        [InlineData("", null)]
+        public void GetBiomeName_ReturnsTranslation(string biomeId, string? expected)
+        {
+            using var provider = CreateProvider();
+
+            Assert.Equal(expected, provider.GetBiomeName(biomeId, "en_us"));
+        }
+
         [Fact]
         public void GetItemName_AfterDispose_Throws()
         {
@@ -621,6 +634,7 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Throws<ObjectDisposedException>(() => provider.GetItemName("minecraft:apple", "en_us"));
             Assert.Throws<ObjectDisposedException>(() => provider.GetEnchantmentName("minecraft:sharpness", "en_us"));
             Assert.Throws<ObjectDisposedException>(() => provider.GetEntityName("minecraft:iron_golem", "en_us"));
+            Assert.Throws<ObjectDisposedException>(() => provider.GetBiomeName("minecraft:plains", "en_us"));
         }
 
         // ── Dispose ───────────────────────────────────────────────────────────
