@@ -18,6 +18,7 @@ namespace MCALib.Utils
     /// <item>範囲にかかるリージョンファイルの、範囲にかかるチャンクだけを読む。結果は保存しない（キャッシュを作らない）。</item>
     /// <item>範囲の判定は、村人の読み込み（<see cref="VillagerInfoGenerator.SelectVillagers"/>）と同じく、座標（<c>Pos</c>）を四捨五入した整数が
     /// X・Y・Z とも範囲の両端を含む内側にあるかで決める。</item>
+    /// <item>キャンセルは結果で知らせる（別のスレッドの処理から例外を出すと、デバッガーがそこで止まるため）。</item>
     /// <item>乗り物に乗っているエンティティ（<c>Passengers</c>）も、乗り物の種類を問わず入れ子までたどり、1体ずつ自分の座標で判定する。</item>
     /// </list>
     /// </remarks>
@@ -45,17 +46,18 @@ namespace MCALib.Utils
         /// <param name="village">村（範囲が無い村は、エンティティなしの結果を返す）</param>
         /// <param name="progress">進捗（リージョンファイルを1つ読むごとに知らせる）</param>
         /// <param name="cancellationToken">キャンセル</param>
-        /// <returns>範囲内のエンティティ</returns>
-        /// <exception cref="OperationCanceledException">キャンセルされたとき</exception>
+        /// <returns>範囲内のエンティティ。キャンセルされたときは、例外にせず <see cref="EntityScanResult.IsCanceled"/> で知らせる</returns>
         static public async Task<EntityScanResult> ScanVillageAsync(string entitiesDirectory, VillageInfo village, IProgress<ProgressInfo>? progress = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(village);
-            cancellationToken.ThrowIfCancellationRequested();
-
             if (!village.HasRange)
             {
-                progress?.Report(new ProgressInfo(100, MCAStrings.Get("Progress_Completed")));
-                return new EntityScanResult([], 0, []);
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    progress?.Report(new ProgressInfo(100, MCAStrings.Get("Progress_Completed")));
+                }
+
+                return new EntityScanResult([], 0, []) { IsCanceled = cancellationToken.IsCancellationRequested };
             }
 
             return await ScanAsync(entitiesDirectory, village.LeftTop, village.RightBottom, progress, cancellationToken);
@@ -69,11 +71,10 @@ namespace MCALib.Utils
         /// <param name="corner2">範囲の対角の角（ブロック座標。<paramref name="corner1"/> との大小は問わない）</param>
         /// <param name="progress">進捗</param>
         /// <param name="cancellationToken">キャンセル</param>
-        /// <returns>範囲内のエンティティ</returns>
-        /// <exception cref="OperationCanceledException">キャンセルされたとき</exception>
+        /// <returns>範囲内のエンティティ。キャンセルされたときは、例外にせず <see cref="EntityScanResult.IsCanceled"/> で知らせる</returns>
         static public async Task<EntityScanResult> ScanAsync(string entitiesDirectory, Point3D corner1, Point3D corner2, IProgress<ProgressInfo>? progress = null, CancellationToken cancellationToken = default)
         {
-            return await Task.Run(() => Scan(entitiesDirectory, corner1, corner2, progress, cancellationToken), cancellationToken);
+            return await Task.Run(() => Scan(entitiesDirectory, corner1, corner2, progress, cancellationToken), CancellationToken.None);
         }
 
         /// <summary>
@@ -88,24 +89,25 @@ namespace MCALib.Utils
         /// <param name="corner2">範囲の対角の角（ブロック座標。<paramref name="corner1"/> との大小は問わない）</param>
         /// <param name="progress">進捗（リージョンファイルを1つ読むごとと、終わったときに知らせる）</param>
         /// <param name="cancellationToken">キャンセル（チャンクを1つ読むごとに確かめる）</param>
-        /// <returns>範囲内のエンティティ</returns>
-        /// <exception cref="OperationCanceledException">キャンセルされたとき</exception>
+        /// <returns>範囲内のエンティティ。キャンセルされたときは、例外にせず <see cref="EntityScanResult.IsCanceled"/> で知らせる</returns>
         static public EntityScanResult Scan(string entitiesDirectory, Point3D corner1, Point3D corner2, IProgress<ProgressInfo>? progress = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(entitiesDirectory);
             ArgumentNullException.ThrowIfNull(corner1);
             ArgumentNullException.ThrowIfNull(corner2);
-            cancellationToken.ThrowIfCancellationRequested();
 
             ScanContext context = new ScanContext(
                 new Point3D(Math.Min(corner1.X, corner2.X), Math.Min(corner1.Y, corner2.Y), Math.Min(corner1.Z, corner2.Z)),
                 new Point3D(Math.Max(corner1.X, corner2.X), Math.Max(corner1.Y, corner2.Y), Math.Max(corner1.Z, corner2.Z)),
                 cancellationToken);
-            List<(string path, PointXZ regionPos)> regionFiles = GetRegionFiles(entitiesDirectory, context.Min, context.Max);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return context.CreateResult();
+            }
 
+            List<(string path, PointXZ regionPos)> regionFiles = GetRegionFiles(entitiesDirectory, context.Min, context.Max);
             for (int i = 0; i < regionFiles.Count; i++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 bool isCompleted;
                 try
                 {
@@ -121,13 +123,22 @@ namespace MCALib.Utils
                     context.FailedRegionFiles.Add(regionFiles[i].path);
                 }
 
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return context.CreateResult();
+                }
+
                 float percentage = (i + 1) / (float)regionFiles.Count;
                 progress?.Report(new ProgressInfo((int)(percentage * 100.0F),
                     MCAStrings.Format("Progress_ScanEntities", i + 1, regionFiles.Count, percentage.ToString("P", CultureInfo.CurrentCulture))));
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return context.CreateResult();
+                }
             }
 
             progress?.Report(new ProgressInfo(100, MCAStrings.Get("Progress_Completed")));
-            return new EntityScanResult(context.Entities, context.SkippedEntityCount, context.FailedRegionFiles);
+            return context.CreateResult();
         }
 
         /// <summary>
@@ -192,7 +203,7 @@ namespace MCALib.Utils
         /// <param name="path">リージョンファイルのパス</param>
         /// <param name="regionPos">リージョン座標</param>
         /// <param name="context">読み込みの状態</param>
-        /// <returns>範囲にかかるチャンクをすべて読めたときは true。読めない（壊れている）チャンクがあったときは false（ほかのチャンクは読む）</returns>
+        /// <returns>範囲にかかるチャンクをすべて読めたときは true。読めない（壊れている）チャンクがあったときは false（ほかのチャンクは読む）。キャンセルされたら、そこまでに読んだチャンクの結果を返す</returns>
         private static bool ScanRegionFile(string path, PointXZ regionPos, ScanContext context)
         {
             int chunkMinX = FloorDiv(context.Min.X - 1, BlocksPerChunk);
@@ -219,7 +230,11 @@ namespace MCALib.Utils
                         continue;
                     }
 
-                    context.CancellationToken.ThrowIfCancellationRequested();
+                    if (context.CancellationToken.IsCancellationRequested)
+                    {
+                        return isCompleted;
+                    }
+
                     if (!region.TryGetChunkData(localX, localZ, out NbtTag? chunk))
                     {
                         isCompleted = false;
@@ -411,6 +426,15 @@ namespace MCALib.Utils
             /// 開けなかったリージョンファイル
             /// </summary>
             public List<string> FailedRegionFiles { get; } = new List<string>();
+
+            /// <summary>
+            /// 今までに読んだ分の結果を作る。
+            /// </summary>
+            /// <returns>結果</returns>
+            public EntityScanResult CreateResult()
+            {
+                return new EntityScanResult(Entities, SkippedEntityCount, FailedRegionFiles) { IsCanceled = CancellationToken.IsCancellationRequested };
+            }
 
             /// <summary>
             /// 座標が範囲内か（村人の読み込みと同じく、四捨五入した整数で、両端を含めて比べる）
