@@ -307,16 +307,16 @@ namespace MCLibsTests.MCALib.Utils
             using VillagerInfoGenerator generator = await CreateGeneratedAsync();
             MCAVillagerInfo resident = generator.FindVillager(TestMCA.ToUUIDString(ResidentUUID))!;
             MCAVillagerInfo wanderer = generator.FindVillager(TestMCA.ToUUIDString(WandererUUID))!;
-            resident.HasHomeMemory = false;
-            wanderer.HasHomeMemory = false;
+            resident.HomePosition = null;
+            wanderer.HomePosition = null;
             Assert.False(generator.HasHome(resident));
 
             generator.VillageList.Single().ResidentHomeUuids.Add(resident.UUID);
-            wanderer.HasHomeMemory = true;
+            wanderer.HomePosition = new VillagerMemoryPosition(1, 64, 2, "minecraft:overworld");
 
             Assert.True(generator.HasHome(resident));
             Assert.True(generator.HasHome(wanderer));
-            wanderer.HasHomeMemory = false;
+            wanderer.HomePosition = null;
             Assert.False(generator.HasHome(wanderer));
         }
 

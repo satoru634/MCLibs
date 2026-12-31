@@ -36,9 +36,10 @@ namespace MCALib.Utils
         /// 1: 職業を表示名ではなく職業 ID（<see cref="MCAVillagerInfo.ProfessionId"/>）で保存するようにした。
         /// 2: C 形式（MCA 7.7.x）のキーで読むようにし、項目を追加した（見た目を <see cref="MCAVillagerInfo.Appearance"/> にまとめた）。
         /// 3: 装備（<see cref="MCAVillagerInfo.Equipment"/>）とインベントリ（<see cref="MCAVillagerInfo.Inventory"/>）を <see cref="ItemStackInfo"/> で保存するようにした。
-        /// 4: 家の記憶の有無（<see cref="MCAVillagerInfo.HasHomeMemory"/>）を追加した。
+        /// 4: 家の記憶の有無を追加した。
+        /// 5: 家の記憶の有無を、家・職場・集会所の位置（<see cref="MCAVillagerInfo.HomePosition"/>・<see cref="MCAVillagerInfo.JobSitePosition"/>・<see cref="MCAVillagerInfo.MeetingPointPosition"/>）に替えた。
         /// </remarks>
-        public const int CacheSchemaVersion = 4;
+        public const int CacheSchemaVersion = 5;
 
         /// <summary>
         /// 1 つのリージョンの 1 辺のチャンク数。
