@@ -150,11 +150,17 @@ namespace MCModelRenderer.Utils
             {
                 for (int x = ToRegion(Math.Min(corner1.X, corner2.X)); x <= ToRegion(Math.Max(corner1.X, corner2.X)); x++)
                 {
-                    if (File.Exists(GetRegionPath(x, z)))
+                    if (!IsMissing(GetRegionPath(x, z)))
                     {
                         regions.Add((x, z));
                     }
                 }
+            }
+
+            if (regions.Count == 0)
+            {
+                progress?.Report(1);
+                return new TerrainMapResult([], []);
             }
 
             List<TerrainTile> tiles = [];
@@ -252,16 +258,10 @@ namespace MCModelRenderer.Utils
         private int?[] ReadNorthHeights(int regionX, int regionZ, CancellationToken cancellationToken)
         {
             var heights = new int?[TerrainTile.Size];
-            string path = GetRegionPath(regionX, regionZ - 1);
-            if (!File.Exists(path))
-            {
-                return heights;
-            }
-
             try
             {
                 using var region = new MCRegion();
-                region.ReadFile(path);
+                region.ReadFile(GetRegionPath(regionX, regionZ - 1));
                 for (int chunkX = 0; chunkX < ChunksPerRegion; chunkX++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -274,7 +274,7 @@ namespace MCModelRenderer.Utils
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // 上端の1行の明るさにしか使わないので、読めなくても画像は作る
+                // 上端の1行の明るさにしか使わないので、無くても・読めなくても画像は作る
             }
 
             return heights;
@@ -314,6 +314,27 @@ namespace MCModelRenderer.Utils
         /// ブロックの座標から、リージョンの座標を求める（負の座標も、小さいほうへ丸める）。
         /// </summary>
         private static int ToRegion(int block) => (int)Math.Floor(block / (double)TerrainTile.Size);
+
+        /// <summary>
+        /// ファイルが無いか調べる。
+        /// </summary>
+        /// <returns>無ければ true。あるのにアクセスできないとき（<see cref="File.Exists"/> は false を返す）は false</returns>
+        private static bool IsMissing(string path)
+        {
+            try
+            {
+                _ = File.GetAttributes(path);
+                return false;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
 
         /// <summary>
         /// リージョンファイルのパスを作る。
@@ -367,8 +388,15 @@ namespace MCModelRenderer.Utils
         /// <summary>
         /// 画像と、もとの情報を保存する。
         /// </summary>
+        /// <exception cref="IOException">保存できないとき</exception>
         private void SaveImage(string imagePath, byte[] image, CacheInfo info)
         {
+            // 前の情報が残っていると、新しい画像を正しいものとして使い回すことがあるので、先に消す
+            if (!BlockColorProvider.DeleteCacheFile(GetInfoPath(imagePath)))
+            {
+                throw new IOException($"{GetInfoPath(imagePath)} を消せませんでした。");
+            }
+
             SafeFileWriter.Write(imagePath, image);
             if (!_colors.HasReadError)
             {

@@ -1,5 +1,7 @@
 using System.IO;
 using System.IO.Compression;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using fNbt;
 using MCLibsTests.Helpers;
 using MCModelRenderer.Utils;
@@ -228,6 +230,75 @@ namespace MCLibsTests.MCModelRenderer.Utils
         }
 
         [Fact]
+        public async Task RenderAsync_AccessDenied_ReportsFailure()
+        {
+            // フォルダとファイルの両方を拒否すると、File.Exists は false を返す
+            CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
+            var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.Read, AccessControlType.Deny);
+            var directory = new DirectoryInfo(_region);
+            var file = new FileInfo(RegionPath(0, 0));
+            FileSecurity fileSecurity = file.GetAccessControl();
+            DirectorySecurity directorySecurity = directory.GetAccessControl();
+            fileSecurity.AddAccessRule(rule);
+            directorySecurity.AddAccessRule(rule);
+            file.SetAccessControl(fileSecurity);
+            directory.SetAccessControl(directorySecurity);
+            try
+            {
+                Assert.False(File.Exists(file.FullName));
+
+                TerrainMapResult result = await RenderAsync(CreateRenderer());
+
+                Assert.Empty(result.Tiles);
+                Assert.Equal([file.FullName], result.FailedRegionFiles);
+            }
+            finally
+            {
+                // 拒否を外さないと、一時フォルダを片付けられない
+                directorySecurity.RemoveAccessRule(rule);
+                directory.SetAccessControl(directorySecurity);
+                fileSecurity.RemoveAccessRule(rule);
+                file.SetAccessControl(fileSecurity);
+            }
+        }
+
+        [Fact]
+        public async Task RenderAsync_RegionDirectoryMissing_ReturnsNothing()
+        {
+            Directory.Delete(_region);
+
+            TerrainMapResult result = await RenderAsync(CreateRenderer());
+
+            Assert.Empty(result.Tiles);
+            Assert.Empty(result.FailedRegionFiles);
+        }
+
+        [Fact]
+        public async Task RenderAsync_JarInUseWithOldCacheInfo_RendersAgainNextTime()
+        {
+            // 前に作ったときの情報（.json）だけが残っていて、jar が使用中で正しい色が求められない
+            CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
+            string path;
+            using (BlockColorProvider colors = CreateColors())
+            {
+                path = Assert.Single((await RenderAsync(new TerrainMapRenderer(colors, _region, _cache))).Tiles).ImagePath;
+            }
+
+            File.Delete(path);
+            File.Delete(_temp.Combine("work", "colors.json"));
+            using (new FileStream(_jar, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (BlockColorProvider colors = CreateColors())
+            {
+                await RenderAsync(new TerrainMapRenderer(colors, _region, _cache));
+                Assert.Equal(Shade(BlockColorProvider.UnknownColor, 220), Pixel(path, 0, 0));
+            }
+
+            await RenderAsync(CreateRenderer());
+
+            Assert.Equal(Shade(Stone, 220), Pixel(path, 0, 0));
+        }
+
+        [Fact]
         public async Task RenderAsync_JarInUse_RendersAgainNextTime()
         {
             CreateRegion(0, 0, (0, 0, Chunk((_, _) => 0)));
@@ -256,6 +327,16 @@ namespace MCLibsTests.MCModelRenderer.Utils
             Assert.Equal(progress.Values.Order(), progress.Values);
             Assert.Equal(1, progress.Values[^1]);
             Assert.True(progress.Values.Count > 32);
+        }
+
+        [Fact]
+        public async Task RenderAsync_NoRegions_ReportsCompletion()
+        {
+            var progress = new ProgressList();
+
+            await CreateRenderer().RenderAsync(new PointXZ(0, 0), new PointXZ(0, 0), progress, TestContext.Current.CancellationToken);
+
+            Assert.Equal([1.0], progress.Values);
         }
 
         [Fact]
