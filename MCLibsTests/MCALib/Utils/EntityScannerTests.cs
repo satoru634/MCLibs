@@ -86,13 +86,14 @@ namespace MCLibsTests.MCALib.Utils
         /// <summary>
         /// 知らせを受け取った順に記録する進捗（<see cref="Progress{T}"/> と違い、その場で記録する）
         /// </summary>
-        private sealed class RecordingProgress : IProgress<ProgressInfo>
+        private sealed class RecordingProgress(Action<int>? onReport = null) : IProgress<ProgressInfo>
         {
             public List<ProgressInfo> Reports { get; } = new List<ProgressInfo>();
 
             public void Report(ProgressInfo value)
             {
                 Reports.Add(value);
+                onReport?.Invoke(Reports.Count);
             }
         }
 
@@ -401,25 +402,56 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
-        public void Scan_Canceled_Throws()
+        public void Scan_Canceled_ReturnsCanceled()
         {
             CreateEntityFiles((0, 0, [Entity("minecraft:cow", (5, 70, 5))]));
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
 
-            Assert.Throws<OperationCanceledException>(() =>
-                EntityScanner.Scan(EntitiesDirectory, new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token));
+            EntityScanResult result = EntityScanner.Scan(EntitiesDirectory, new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token);
+
+            Assert.True(result.IsCanceled);
+            Assert.Empty(result.Entities);
+            Assert.Empty(result.FailedRegionFiles);
+        }
+
+        /// <remarks>
+        /// リージョンファイル2つでは、進捗を3回（1つ目・2つ目・完了）知らせる。
+        /// </remarks>
+        [Theory]
+        [InlineData(1, 1)]
+        [InlineData(2, 2)]
+        [InlineData(3, 2)]
+        public void Scan_CanceledOnProgress_StopsAndReturnsCanceled(int cancelAt, int expectedEntities)
+        {
+            CreateEntityFiles(
+                (0, 0, [Entity("minecraft:cow", (5, 70, 5))]),
+                (-1, 0, [Entity("minecraft:pig", (-0.4, 70, 5))]));
+            using var cancellation = new CancellationTokenSource();
+            var progress = new RecordingProgress(count =>
+            {
+                if (count == cancelAt)
+                {
+                    cancellation.Cancel();
+                }
+            });
+
+            EntityScanResult result = EntityScanner.Scan(EntitiesDirectory, new Point3D(-16, 60, 0), new Point3D(31, 80, 31), progress, cancellation.Token);
+
+            Assert.True(result.IsCanceled);
+            Assert.Equal(expectedEntities, result.Entities.Count);
+            Assert.Equal(cancelAt, progress.Reports.Count);
+            Assert.Empty(result.FailedRegionFiles);
         }
 
         [Fact]
-        public void Scan_CanceledWithoutRegionFiles_Throws()
+        public void Scan_CanceledWithoutRegionFiles_ReturnsCanceled()
         {
-            // 読むリージョンファイルが無くても、キャンセル済みなら例外にする
+            // 読むリージョンファイルが無くても、キャンセル済みならキャンセルとして返す
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
 
-            Assert.Throws<OperationCanceledException>(() =>
-                EntityScanner.Scan(_temp.Combine("none"), new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token));
+            Assert.True(EntityScanner.Scan(_temp.Combine("none"), new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token).IsCanceled);
         }
 
         [Fact]
@@ -429,11 +461,11 @@ namespace MCLibsTests.MCALib.Utils
 
             EntityScanResult result = await EntityScanner.ScanAsync(EntitiesDirectory, new Point3D(0, 60, 0), new Point3D(31, 80, 31), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Single(result.Entities);
+            Assert.False(result.IsCanceled);
 
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                EntityScanner.ScanAsync(EntitiesDirectory, new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token));
+            Assert.True((await EntityScanner.ScanAsync(EntitiesDirectory, new Point3D(0, 60, 0), new Point3D(31, 80, 31), null, cancellation.Token)).IsCanceled);
         }
 
         // ── 村 ───────────────────────────────────────────────────────────────
@@ -469,16 +501,15 @@ namespace MCLibsTests.MCALib.Utils
         }
 
         [Fact]
-        public async Task ScanVillageAsync_CanceledVillageWithoutRange_Throws()
+        public async Task ScanVillageAsync_CanceledVillageWithoutRange_ReturnsCanceled()
         {
             var village = new VillageInfo(TestMCA.CreateVillageNbt(1, "NoBuildings", []));
             var progress = new RecordingProgress();
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
 
-            // 範囲が無い村でも、キャンセル済みなら例外にする（完了は知らせない）
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                EntityScanner.ScanVillageAsync(EntitiesDirectory, village, progress, cancellation.Token));
+            // 範囲が無い村でも、キャンセル済みならキャンセルとして返す（完了は知らせない）
+            Assert.True((await EntityScanner.ScanVillageAsync(EntitiesDirectory, village, progress, cancellation.Token)).IsCanceled);
             Assert.Empty(progress.Reports);
         }
     }

@@ -138,7 +138,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - **乗り物**：`Passengers` を、乗り物の種類を問わず入れ子までたどります（深さ `MaxPassengerDepth`＝64 まで）。乗客も自分の座標で判定し、乗り物の ID・UUID を持ちます。乗り物も範囲にいれば `Vehicle` でたどれます。乗り物の NBT には乗客が入ったままなので、SNBT で出すときは `Vehicle` が null のものだけを出せば重なりません。
 - **名前**：MCA の村人は村人の名前（`villagerName`。古い形式は C 形式にそろえてから読む）、それ以外と名前の無い MCA の村人は `CustomName`（JSON のテキスト）を `JsonTextComponent` で文字にしたものです。
 - **失敗**：座標が読めないエンティティは数えて（`SkippedEntityCount`）読み飛ばし、乗客はたどります。開けないリージョンファイルと、範囲にかかるチャンクが1つでも読めない（`MCRegion.TryGetChunkData` が false）リージョンファイルは `FailedRegionFiles` に入れて、ほかのファイル・チャンクを読みます（読めたチャンクのエンティティは結果に入ります）。範囲にかからないチャンクは読まないので、壊れていても入りません。
-- **進捗・キャンセル**：リージョンファイルを1つ読むごとと、終わったときに `IProgress<ProgressInfo>` へ知らせます。キャンセルはチャンクを1つ読むごとに確かめ、`OperationCanceledException` を投げます。`ScanAsync`・`ScanVillageAsync` は別のスレッドで読みます。
+- **進捗・キャンセル**：リージョンファイルを1つ読むごとと、終わったときに `IProgress<ProgressInfo>` へ知らせます。キャンセルはチャンクを1つ読むごとに確かめ、例外にせず、それまでに読んだ分を `EntityScanResult.IsCanceled` を true にして返します（別のスレッドの処理から例外を出すと、デバッガーがそこで止まるため）。`ScanAsync`・`ScanVillageAsync` は別のスレッドで読みます。
 
 ## 出来事の記録（`CivilRegistry`）
 
