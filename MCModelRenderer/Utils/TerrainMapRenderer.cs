@@ -37,8 +37,13 @@ namespace MCModelRenderer.Utils
     /// </summary>
     /// <param name="Tiles">画像（リージョンファイルが無いところは入らない）</param>
     /// <param name="FailedRegionFiles">画像を作れなかった（開けない・画像を保存できない）リージョンファイルのパス</param>
-    /// <param name="IsCanceled">キャンセルされたか（<paramref name="Tiles"/> には、それまでに用意できた画像だけが入る）</param>
-    public sealed record TerrainMapResult(IReadOnlyList<TerrainTile> Tiles, IReadOnlyList<string> FailedRegionFiles, bool IsCanceled = false);
+    public sealed record TerrainMapResult(IReadOnlyList<TerrainTile> Tiles, IReadOnlyList<string> FailedRegionFiles)
+    {
+        /// <summary>
+        /// キャンセルされたか（<see cref="Tiles"/> には、それまでに用意できた画像だけが入る）
+        /// </summary>
+        public bool IsCanceled { get; init; }
+    }
 
     /// <summary>
     /// ブロックのリージョンファイル（region/r.&lt;x&gt;.&lt;z&gt;.mca）から、上から見た地形の画像を作る
@@ -177,17 +182,16 @@ namespace MCModelRenderer.Utils
         /// <returns>消せなかったファイル（フォルダの中を調べられなかったときは、そのフォルダ）</returns>
         public static IReadOnlyList<string> DeleteImages(string cacheDirectory)
         {
-            if (!Directory.Exists(cacheDirectory))
-            {
-                return [];
-            }
-
             try
             {
                 return Directory.GetFiles(cacheDirectory, "r.*.*")
                     .Where(path => Path.GetExtension(path) is ".png" or ".json")
                     .Where(path => !BlockColorProvider.DeleteCacheFile(path))
                     .ToList();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return [];
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -200,6 +204,11 @@ namespace MCModelRenderer.Utils
         /// </summary>
         private TerrainMapResult Render(PointXZ corner1, PointXZ corner2, IProgress<double>? progress, CancellationToken cancellationToken)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return new TerrainMapResult([], []) { IsCanceled = true };
+            }
+
             List<(int X, int Z)> regions = [];
             for (int z = ToRegion(Math.Min(corner1.Z, corner2.Z)); z <= ToRegion(Math.Max(corner1.Z, corner2.Z)); z++)
             {
@@ -225,7 +234,7 @@ namespace MCModelRenderer.Utils
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    return new TerrainMapResult(tiles, failed, true);
+                    return new TerrainMapResult(tiles, failed) { IsCanceled = true };
                 }
 
                 (int x, int z) = regions[i];
@@ -239,7 +248,7 @@ namespace MCModelRenderer.Utils
                         byte[]? image = RenderRegion(x, z, row => progress?.Report((i + (row / (double)ChunksPerRegion)) / regions.Count), cancellationToken);
                         if (image == null)
                         {
-                            return new TerrainMapResult(tiles, failed, true);
+                            return new TerrainMapResult(tiles, failed) { IsCanceled = true };
                         }
 
                         SaveImage(imagePath, image, info);
