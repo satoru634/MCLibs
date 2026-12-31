@@ -1,3 +1,4 @@
+using System.Text.Json;
 using fNbt;
 using MCALib.Data;
 using MCLibsTests.Helpers;
@@ -286,37 +287,66 @@ namespace MCLibsTests.MCALib.Data
         }
 
         [Theory]
-        [InlineData(null, false)]
-        [InlineData(new int[0], false)]
-        [InlineData(new[] { 1, 64, 2 }, true)]
-        public void Constructor_HomeMemory_SetsHasHomeMemory(int[]? pos, bool expected)
+        [InlineData(null)]
+        [InlineData(new int[0])]
+        [InlineData(new[] { 1, 64 })]
+        [InlineData(new[] { 1, 64, 2 })]
+        public void Constructor_HomeMemory_SetsHomePosition(int[]? pos)
         {
-            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
-            entity.Remove("Brain");
-            var memories = new NbtCompound("memories") { new NbtCompound("minecraft:last_slept") { new NbtLong("value", 1) } };
-            if (pos != null)
-            {
-                memories.Add(new NbtCompound("minecraft:home")
-                {
-                    new NbtCompound("value") { new NbtIntArray("pos", pos), new NbtString("dimension", "minecraft:overworld") },
-                });
-            }
+            MCAVillagerInfo info = Create(CreateVillagerWithMemories(("minecraft:last_slept", null), ("minecraft:home", pos)));
 
-            entity.Add(new NbtCompound("Brain") { memories });
-
-            var info = Create(entity);
-
-            Assert.Equal(expected, info.HasHomeMemory);
-            Assert.Equal(expected, new MCAVillagerInfo(info).HasHomeMemory);
+            VillagerMemoryPosition? expected = (pos?.Length == 3) ? new VillagerMemoryPosition(1, 64, 2, "minecraft:overworld") : null;
+            Assert.Equal(expected, info.HomePosition);
+            Assert.Equal(expected != null, info.HasHomeMemory);
+            Assert.Null(info.JobSitePosition);
+            Assert.Null(info.MeetingPointPosition);
         }
 
         [Fact]
-        public void Constructor_NoBrain_HasNoHomeMemory()
+        public void MemoryPositions_AreKeptByCopyAndCache()
+        {
+            MCAVillagerInfo info = Create(CreateVillagerWithMemories(
+                ("minecraft:home", [1, 64, 2]), ("minecraft:job_site", [-3, 65, 4]), ("minecraft:meeting_point", [5, 66, -6])));
+
+            foreach (MCAVillagerInfo actual in new[] { info, new MCAVillagerInfo(info), JsonSerializer.Deserialize<MCAVillagerInfo>(JsonSerializer.Serialize(info))! })
+            {
+                Assert.Equal(new VillagerMemoryPosition(1, 64, 2, "minecraft:overworld"), actual.HomePosition);
+                Assert.Equal(new VillagerMemoryPosition(-3, 65, 4, "minecraft:overworld"), actual.JobSitePosition);
+                Assert.Equal(new VillagerMemoryPosition(5, 66, -6, "minecraft:overworld"), actual.MeetingPointPosition);
+                Assert.True(actual.HasHomeMemory);
+            }
+        }
+
+        [Fact]
+        public void Constructor_NoBrain_HasNoMemoryPositions()
         {
             var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
             entity.Remove("Brain");
 
-            Assert.False(Create(entity).HasHomeMemory);
+            MCAVillagerInfo info = Create(entity);
+
+            Assert.False(info.HasHomeMemory);
+            Assert.Null(info.JobSitePosition);
+            Assert.Null(info.MeetingPointPosition);
+        }
+
+        /// <summary>
+        /// 記憶（Brain.memories）を持つ村人を作る（位置が null の記憶は、時刻の記憶にする）。
+        /// </summary>
+        private static NbtCompound CreateVillagerWithMemories(params (string Key, int[]? Pos)[] positions)
+        {
+            var memories = new NbtCompound("memories");
+            foreach ((string key, int[]? pos) in positions)
+            {
+                memories.Add((pos == null)
+                    ? new NbtCompound(key) { new NbtLong("value", 1) }
+                    : new NbtCompound(key) { new NbtCompound("value") { new NbtIntArray("pos", pos), new NbtString("dimension", "minecraft:overworld") } });
+            }
+
+            var entity = TestMCA.CreateVillagerNbt(VillagerUUID, (0, 0, 0));
+            entity.Remove("Brain");
+            entity.Add(new NbtCompound("Brain") { memories });
+            return entity;
         }
 
         [Fact]

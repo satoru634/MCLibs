@@ -102,12 +102,28 @@ namespace MCALib.Data
         public string ResidenceVillageName { get; set; }
 
         /// <summary>
-        /// 村人自身が家（ベッド）を覚えているか（<c>Brain.memories</c> の <c>minecraft:home</c>）
+        /// 村人が覚えている家（ベッド）の位置（<c>Brain.memories</c> の <c>minecraft:home</c>。覚えていなければ null）
+        /// </summary>
+        public VillagerMemoryPosition? HomePosition { get; set; }
+
+        /// <summary>
+        /// 村人が覚えている職場（職業ブロック）の位置（<c>Brain.memories</c> の <c>minecraft:job_site</c>。覚えていなければ null）
+        /// </summary>
+        public VillagerMemoryPosition? JobSitePosition { get; set; }
+
+        /// <summary>
+        /// 村人が覚えている集会所（鐘）の位置（<c>Brain.memories</c> の <c>minecraft:meeting_point</c>。覚えていなければ null）
+        /// </summary>
+        public VillagerMemoryPosition? MeetingPointPosition { get; set; }
+
+        /// <summary>
+        /// 村人自身が家（ベッド）を覚えているか
         /// </summary>
         /// <remarks>
         /// 村の側の家の記録（<see cref="VillageInfo.ResidentHomeUuids"/>）も合わせて調べるときは、<see cref="Utils.VillagerInfoGenerator.HasHome"/> を使う。
         /// </remarks>
-        public bool HasHomeMemory { get; set; }
+        [JsonIgnore]
+        public bool HasHomeMemory => HomePosition != null;
 
         /// <summary>
         /// 性格の ID（例: "mca:friendly"）
@@ -181,7 +197,9 @@ namespace MCALib.Data
             ProfessionLevel = 0;
             Traded = false;
             VillageId = CommonDefine.NoVillageId;
-            HasHomeMemory = false;
+            HomePosition = null;
+            JobSitePosition = null;
+            MeetingPointPosition = null;
             ResidenceVillageName = "-";
             PersonalityId = CommonDefine.UnassignedPersonalityId;
             PersonalitySourceName = "";
@@ -211,7 +229,9 @@ namespace MCALib.Data
             ProfessionLevel = info.ProfessionLevel;
             Traded = info.Traded;
             VillageId = info.VillageId;
-            HasHomeMemory = info.HasHomeMemory;
+            HomePosition = info.HomePosition;
+            JobSitePosition = info.JobSitePosition;
+            MeetingPointPosition = info.MeetingPointPosition;
             ResidenceVillageName = info.ResidenceVillageName;
             PersonalityId = info.PersonalityId;
             PersonalitySourceName = info.PersonalitySourceName;
@@ -421,7 +441,12 @@ namespace MCALib.Data
             InfectionProgress = NbtValueReader.GetFloat(data, "InfectionProgress");
             Traded = NbtValueReader.GetInt(data, "Xp") > 0;
             VillageId = NbtValueReader.GetInt(data, "HomeVillage", CommonDefine.NoVillageId);
-            HasHomeMemory = ReadHasHomeMemory(data);
+
+            // 家・職場・集会所の位置（村人の記憶）
+            NbtCompound? brainMemories = NbtValueReader.GetCompound(NbtValueReader.GetCompound(data, "Brain"), "memories");
+            HomePosition = ReadMemoryPosition(brainMemories, "minecraft:home");
+            JobSitePosition = ReadMemoryPosition(brainMemories, "minecraft:job_site");
+            MeetingPointPosition = ReadMemoryPosition(brainMemories, "minecraft:meeting_point");
 
             // 村人の職業 ID とレベルを取得（表示名は Profession で表示言語に合わせて求める）
             NbtCompound? villagerData = NbtValueReader.GetCompound(data, "VillagerData");
@@ -442,15 +467,16 @@ namespace MCALib.Data
         }
 
         /// <summary>
-        /// 家（ベッド）の記憶があるかを読む（<c>Brain.memories."minecraft:home".value.pos</c> が 3 要素の整数配列か）。
+        /// 位置の記憶を読む（<c>Brain.memories.&lt;キー&gt;.value</c> の <c>pos</c> と <c>dimension</c>）。
         /// </summary>
-        /// <param name="data">C 形式の村人の NBT</param>
-        /// <returns>家の位置を覚えていれば true</returns>
-        private static bool ReadHasHomeMemory(NbtCompound data)
+        /// <param name="memories">村人の記憶（<c>Brain.memories</c>。無ければ null）</param>
+        /// <param name="key">記憶のキー（例: minecraft:home）</param>
+        /// <returns>位置（記憶が無い・<c>pos</c> が 3 要素の整数配列でなければ null）</returns>
+        private static VillagerMemoryPosition? ReadMemoryPosition(NbtCompound? memories, string key)
         {
-            NbtCompound? memories = NbtValueReader.GetCompound(NbtValueReader.GetCompound(data, "Brain"), "memories");
-            NbtCompound? home = NbtValueReader.GetCompound(NbtValueReader.GetCompound(memories, "minecraft:home"), "value");
-            return NbtValueReader.GetIntArray(home, "pos").Length == 3;
+            NbtCompound? value = NbtValueReader.GetCompound(NbtValueReader.GetCompound(memories, key), "value");
+            int[] pos = NbtValueReader.GetIntArray(value, "pos");
+            return (pos.Length == 3) ? new VillagerMemoryPosition(pos[0], pos[1], pos[2], NbtValueReader.GetString(value, "dimension")) : null;
         }
 
         /// <summary>

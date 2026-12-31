@@ -59,7 +59,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | フォルダ | 主なクラス | 役割 |
 |---|---|---|
 | `Data/` | `CommonDefine` | 定数定義。衛兵として数える職業 ID（`GuardProfessionIds`）、人口に数えない職業 ID（`NonResidentProfessionIds`）、`EntityType`、`AgeState`（Baby=1〜Adult=5）、スキン正面の部位矩形（`SkinFrontPositions`）、インベントリサイズ（27）、顔パーツ数（22。古い方式）、スキン生成で使う特性の ID（アルビノ・オッドアイ・虹色の髪・虹色の目） |
-| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT を C 形式に変換してから（「MCA のデータの形式の変換」の節）、性別・あだ名・好感度・気分・年齢・妊娠と赤ちゃんの性別・ゾンビ化の進行度・職業 ID（`ProfessionId`）とレベル・交易済み・村 ID（`VillageId`）・性格（`PersonalityId`、変換前の名前 `PersonalitySourceName`）・特性（`TraitIds`）・見た目（`Appearance`）・読み込んだときの形式（`DataFormat`）・装備（`Equipment`）・インベントリ（`Inventory`。`ItemStackInfo` の一覧）を取得する。アイテムはコンストラクタに渡された `IItemStackReader` で読む（省略時は `TagItemStackReader`）。キーが無いときは MCA の既定値にする。職業の表示名（`Profession`）は職業 ID から表示言語で求める。アルビノ・オッドアイ（`IsAlbino`・`IsHeterochromia`）は特性から求める。`GetHearts` で好感度（記録がなければ 0）、`GetNickname` であだ名、`GetSummary` で表示用の要約を返す |
+| | `MCAVillagerInfo` | `EntityInfoBase` を継承した MCA 村人の情報。NBT を C 形式に変換してから（「MCA のデータの形式の変換」の節）、性別・あだ名・好感度・気分・年齢・妊娠と赤ちゃんの性別・ゾンビ化の進行度・職業 ID（`ProfessionId`）とレベル・交易済み・村 ID（`VillageId`）・性格（`PersonalityId`、変換前の名前 `PersonalitySourceName`）・特性（`TraitIds`）・見た目（`Appearance`）・読み込んだときの形式（`DataFormat`）・装備（`Equipment`）・インベントリ（`Inventory`。`ItemStackInfo` の一覧）を取得する。家・職場・集会所の位置（`HomePosition`・`JobSitePosition`・`MeetingPointPosition`。`Brain.memories` の `minecraft:home`・`minecraft:job_site`・`minecraft:meeting_point` で、ディメンションも持つ `VillagerMemoryPosition`。覚えていなければ null）も読む。アイテムはコンストラクタに渡された `IItemStackReader` で読む（省略時は `TagItemStackReader`）。キーが無いときは MCA の既定値にする。職業の表示名（`Profession`）は職業 ID から表示言語で求める。アルビノ・オッドアイ（`IsAlbino`・`IsHeterochromia`）は特性から求める。`GetHearts` で好感度（記録がなければ 0）、`GetNickname` であだ名、`GetSummary` で表示用の要約を返す |
 | | `VillagerEquipment` | 村人の装備（メインハンド・オフハンド・頭・胴・脚・足の `ItemStackInfo?`）。`HandItems` は [メイン, オフ]、`ArmorItems` は [足, 脚, 胴, 頭] の順に読む |
 | | `VillagerAppearance`、`VillagerHairLayers` | 村人の見た目（スキン生成に使う値）。服・髪・髪の層（B・C 形式）・肌のテクスチャ・肌/髪/目の色（ARGB）・遺伝子（`Genes`。名前 → 値。無ければ 0.5）。髪を染めているかは `IsHairDyed`（`HairColor` が `0xFF000000` 以外） |
 | | `CacheInfo` | 中間キャッシュの情報（`cache_info.json`。形式のバージョン `SchemaVersion`） |
@@ -117,7 +117,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 - `SelectVillagers(village)`: 住民リストでその村（`VillageList` の要素。名前ではなく村そのもので比べる）に属する村人に加え、どの村にも属さず村の範囲（XYZ）内にいる村人を返します（範囲が無い村では、住民リストの村人だけ）。
 - `FindListingVillage(villager)`: 村人がどの村の `SelectVillagers` に入るかを返します（住民リストに登録されていればその村、されていなければ範囲内にいる最初の村。どちらでもなければ null）。家族を村人一覧で選ぶときに使います。
 - `FindResidentVillage(villager)`: 村人が住民リストに登録されている村を返します（範囲内にいるだけの村人は null）。村の範囲の内外は `VillageInfo.IsInRange(point)` で調べます（両端を含む。範囲が無い村は false）。
-- `HasHome(villager)`: 村人に家（ベッド）があるかを返します。村人自身の記憶（`Brain.memories` の `minecraft:home`。`MCAVillagerInfo.HasHomeMemory`）か、どれかの村の `residentHomes`（`VillageInfo.ResidentHomeUuids`）にあれば true です。
+- `HasHome(villager)`: 村人に家（ベッド）があるかを返します。村人自身の記憶（`Brain.memories` の `minecraft:home`。`MCAVillagerInfo.HomePosition`）か、どれかの村の `residentHomes`（`VillageInfo.ResidentHomeUuids`）にあれば true です。
 - `FindVillager(uuid)`: UUID（大文字・小文字は区別しない）で読み込んだ村人を返します。同じ UUID の村人が重なれば先の村人です。
 - `OutputVillageInfo()`: `<outputBasePath>/<worldName>/all_village_info.csv`。総好感度の列は `level.dat` のプレイヤーの値です。
 - CSV を出すメソッド（`OutputVillageInfo`・`OutputVillagerListCSV`・`OutputVillagerListCSVForVillage`）は、省略できる引数 `extraColumns` で追加の列（`CsvExtraColumn<T>`）を受け取り、末尾に足します（MCACivilRegistryTool がメモ・☆・タグを出すのに使う）。
