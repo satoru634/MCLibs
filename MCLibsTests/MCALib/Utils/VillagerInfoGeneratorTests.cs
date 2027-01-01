@@ -221,6 +221,40 @@ namespace MCLibsTests.MCALib.Utils
             Assert.Equal(0, generator.FamilyTree.Count);
         }
 
+        [Fact]
+        public async Task StartGenerateInfoAll_ReadsTombstones()
+        {
+            CreateWorld();
+            TestMCA.CreateGraveyard(SavePath, ((3, 64, 4), OutsiderUUID, "Outsider"), ((5, 64, 4), null, ""));
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+            Assert.Empty(generator.Tombstones);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Equal(["Outsider", ""], generator.Tombstones.Select(tombstone => tombstone.Name));
+            Assert.False(generator.IsGraveyardReadFailed);
+
+            // 読み直して無くなっていれば、前の墓石を残さない
+            File.Delete(Path.Combine(SavePath, "data", TombstoneReader.FileName));
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+            Assert.Empty(generator.Tombstones);
+            Assert.False(generator.IsGraveyardReadFailed);
+        }
+
+        [Fact]
+        public async Task StartGenerateInfoAll_BrokenGraveyard_IsReadFailedAndLoadsVillagers()
+        {
+            CreateWorld();
+            File.WriteAllBytes(Path.Combine(SavePath, "data", TombstoneReader.FileName), [0x1F, 0x8B, 0x08, 0x00]);
+            using var generator = new VillagerInfoGenerator(GameDirectory, WorldName, OutputBasePath);
+
+            await generator.StartGenerateInfoAll(new ProgressRecorder());
+
+            Assert.Empty(generator.Tombstones);
+            Assert.True(generator.IsGraveyardReadFailed);
+            Assert.Equal(3, generator.VillagerList.Count);
+        }
+
         // ── FindVillager / FindListingVillage ─────────────────────────────────
 
         [Fact]

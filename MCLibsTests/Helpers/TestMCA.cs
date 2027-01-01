@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using fNbt;
+using fNbt.Tags;
 using MCToolsCommonLib.Common;
 using OpenCvSharp;
 
@@ -457,6 +459,71 @@ namespace MCLibsTests.Helpers
                 new NbtInt("marriageState", marriageState),
                 childList,
             };
+        }
+
+        /// <summary>
+        /// 墓石のあるワールドのデータ（&lt;savePath&gt;/data/mca_graveyard.dat と、墓石のあるチャンクだけのリージョンファイル）を作成する。
+        /// </summary>
+        /// <remarks>
+        /// 同じ名前のリージョンファイルは上書きする。
+        /// </remarks>
+        /// <param name="savePath">ワールドのセーブデータのパス</param>
+        /// <param name="tombstones">墓石の位置・眠っている人の UUID（空いている墓石なら null）・名前</param>
+        public static void CreateGraveyard(string savePath, params ((int X, int Y, int Z) Position, int[]? Uuid, string Name)[] tombstones)
+        {
+            var data = new NbtCompound("data");
+            foreach (var state in tombstones.GroupBy(tombstone => (tombstone.Uuid == null) ? "EMPTY" : "FILLED"))
+            {
+                data.Add(new NbtCompound(state.Key, state
+                    .GroupBy(tombstone => (X: tombstone.Position.X >> 4, Z: tombstone.Position.Z >> 4))
+                    .Select(chunk => new NbtLongArray(
+                        ((chunk.Key.X & 0xFFFFFFFFL) | ((long)chunk.Key.Z << 32)).ToString(CultureInfo.InvariantCulture),
+                        chunk.Select(tombstone => PackBlockPos(tombstone.Position)).ToArray()))));
+            }
+
+            string dataPath = Path.Combine(savePath, "data");
+            Directory.CreateDirectory(dataPath);
+            new NbtFile(new NbtCompound("") { data, new NbtInt("DataVersion", 3465) }).SaveToFile(Path.Combine(dataPath, "mca_graveyard.dat"), NbtCompression.GZip);
+
+            foreach (var region in tombstones.GroupBy(tombstone => (X: tombstone.Position.X >> 9, Z: tombstone.Position.Z >> 9)))
+            {
+                TestRegion.Create(Path.Combine(savePath, "region", $"r.{region.Key.X}.{region.Key.Z}.mca"), region
+                    .GroupBy(tombstone => (X: (tombstone.Position.X >> 4) & 31, Z: (tombstone.Position.Z >> 4) & 31))
+                    .Select(chunk => (chunk.Key.X, chunk.Key.Z, (byte)2, new NbtCompound("")
+                    {
+                        new NbtList("block_entities", chunk.Select(tombstone => CreateTombstoneNbt(tombstone.Position, tombstone.Uuid, tombstone.Name)), NbtTagType.Compound),
+                    }))
+                    .ToArray());
+            }
+        }
+
+        /// <summary>
+        /// 墓石のブロックエンティティの NBT を作成する。
+        /// </summary>
+        private static NbtCompound CreateTombstoneNbt((int X, int Y, int Z) position, int[]? uuid, string name)
+        {
+            var tombstone = new NbtCompound
+            {
+                new NbtString("id", "mca:tombstone"),
+                new NbtInt("x", position.X),
+                new NbtInt("y", position.Y),
+                new NbtInt("z", position.Z),
+            };
+            if (uuid != null)
+            {
+                tombstone.Add(new NbtString("entityName", $$"""{"text":"{{name}}"}"""));
+                tombstone.Add(new NbtCompound("entityData") { new NbtString("id", "mca:female_villager"), new NbtIntArray("UUID", uuid) });
+            }
+
+            return tombstone;
+        }
+
+        /// <summary>
+        /// ブロックの座標を1つの long に詰める（Minecraft の BlockPos.asLong と同じ）。
+        /// </summary>
+        private static long PackBlockPos((int X, int Y, int Z) position)
+        {
+            return ((position.X & 0x3FFFFFFL) << 38) | ((position.Z & 0x3FFFFFFL) << 12) | (position.Y & 0xFFFL);
         }
 
         /// <summary>

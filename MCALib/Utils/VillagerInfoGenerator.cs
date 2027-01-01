@@ -88,6 +88,16 @@ namespace MCALib.Utils
         public bool IsFamilyTreeReadFailed { get; private set; }
 
         /// <summary>
+        /// ワールドの墓石（data/mca_graveyard.dat）。読み込み（<see cref="StartGenerateInfoAll"/>）で読む。読む前・ファイルが無い・読めないときは空
+        /// </summary>
+        public IReadOnlyList<Tombstone> Tombstones { get; private set; } = [];
+
+        /// <summary>
+        /// 直前の読み込みで、墓の一覧のファイルがあったのに読めなかったか（そのときの <see cref="Tombstones"/> は空）
+        /// </summary>
+        public bool IsGraveyardReadFailed { get; private set; }
+
+        /// <summary>
         /// ゲームディレクトリのパス
         /// </summary>
         private string _gameDirectory;
@@ -329,6 +339,7 @@ namespace MCALib.Utils
 
                     BuildVillagerIndex();
                     ReadFamilyTree();
+                    ReadTombstones();
                     UpdateVillageInfo();
                     WriteEntitiesList(_entitiesList);
                 }
@@ -715,6 +726,8 @@ namespace MCALib.Utils
             _villagersByUuid.Clear();
             FamilyTree = FamilyTree.Empty;
             IsFamilyTreeReadFailed = false;
+            Tombstones = [];
+            IsGraveyardReadFailed = false;
             ReadEntitiesList();
             GenerateVillageInfo();
             return;
@@ -800,6 +813,29 @@ namespace MCALib.Utils
                 FamilyTree = FamilyTree.Empty;
                 IsFamilyTreeReadFailed = true;
                 Debug.WriteLine($"家系図を読めませんでした: {ex}");
+            }
+
+            return;
+        }
+
+        /// <summary>
+        /// 墓石（data/mca_graveyard.dat）を読む。読めないときは空にし、<see cref="IsGraveyardReadFailed"/> を true にする（村・村人の読み込みは止めない）。
+        /// </summary>
+        /// <remarks>
+        /// 数が少ないので、毎回ファイルから読む（中間キャッシュには入れない）。
+        /// </remarks>
+        private void ReadTombstones()
+        {
+            try
+            {
+                Tombstones = TombstoneReader.Read(_savePath);
+                IsGraveyardReadFailed = false;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Tombstones = [];
+                IsGraveyardReadFailed = true;
+                Debug.WriteLine($"墓の一覧を読めませんでした: {ex}");
             }
 
             return;
