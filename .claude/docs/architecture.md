@@ -72,6 +72,7 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 | | `ScannedEntity`、`EntityScanResult` | `EntityScanner` が見つけたエンティティ1体（ID・UUID・名前・座標・乗り物の ID と UUID・乗り物・NBT そのもの）と、読み込みの結果（エンティティの一覧・座標が読めず読み飛ばした数・開けなかったリージョンファイル） |
 | | `MCAVillagerInfoMap`、`VillageInfoMap`、`CsvExtraColumn<T>` | CsvHelper の `ClassMap`（CSV 出力の列定義）。`MCAVillagerInfoMap` は好感度・あだ名の列に、`VillageInfoMap` は総好感度の列にプレイヤー UUID を使うため、コンストラクタで UUID を受け取る（出力には `CommonLib.WriteCsv(path, data, classMap)` を使う。`VillageInfoMap` の引数なしのコンストラクタは総好感度が 0 になる）。`MCAVillagerInfoMap` の以前からある 32 列（`villager_name`〜`hetero`）は名前・順番・値の意味を変えず、見た目の列は `Appearance` などから求める。追加した列（`village_id`〜`data_format`、`generation`）は末尾にある。`generation`（世代）は、コンストラクタに家系図（`FamilyTree`）を渡したときだけ値を出す（`VillagerInfoGenerator` は読み込んだ家系図を渡す。家系図にいない村人は空）。`VillageInfoMap` も、以前からある 13 列（`village_name`〜`guard_rate`）の後ろに `village_id`〜`has_range`・`total_hearts` を足した（`reputation` は MCA の計算、`total_hearts` は住民の好感度の合計＋配り切れていない好感度）。どちらも、利用側が持つデータの列（`CsvExtraColumn<T>`。列の名前と、1行のデータから値を求める処理）をコンストラクタに渡すと、決まった列（`ColumnCount` 列。村人 43・村 20）の後ろに渡した順で足す（値が null なら空） |
 | `Utils/` | `VillagerInfoGenerator` | ワールドのセーブデータから村と村人の一覧を作る。進捗通知・キャンセル、差分更新（中間 JSON のキャッシュ）、家系図の読み込み（`FamilyTree`）、村・村人の検索、CSV・スキンの出力。`IDisposable` |
+| | `TombstoneReader` | 墓石（`Tombstone`。位置・埋まっているか・眠っている人の UUID と名前）を読む |
 | | `EntityScanner` | エンティティファイルから、箱の範囲（村の範囲など）にいるすべてのエンティティを読む（「エンティティの読み込み」の節） |
 | | `MarriageCandidateFinder` | 村人と結婚できる村人を探す（`Find`）。相手ごとの結婚できない理由（`GetObstacles`）と、本人だけの理由（`GetObstacle`。年齢・結婚の状態）も返す。条件は MCA が村人どうしを自動で結婚させるときと同じ。村は調べないので、探す範囲は渡す村人で決める。癖は quirks.md |
 | | `CivilRegistryTranslator` | 出来事の記録を、MCA の jar とバニラの jar の言語ファイルで表示言語の文にする |
@@ -106,7 +107,10 @@ MOD「MCA Reborn」（[minecraft-comes-alive](https://github.com/Luke100000/mine
 4. **家系図の読み込み**（`ReadFamilyTree`）
    - 村人の一覧を UUID で引く表（`FindVillager` で使う）を作ってから、`data/MCA-FamilyTree.dat` を `FamilyTree` に読みます。家系図は毎回ファイルから読み、中間キャッシュには入れません。
    - ファイルが無いときは空の家系図です。読めないとき（壊れている・開けない・アクセスを拒否された）は空の家系図にして `IsFamilyTreeReadFailed` を true にし、村・村人の読み込みは止めません。
-5. **村の集計**（`UpdateVillageInfo`）
+5. **墓石の読み込み**（`ReadTombstones`）
+   - `TombstoneReader` で `data/mca_graveyard.dat` の墓石の位置と、埋まっているか・空いているかを読み、`Tombstones` に入れます。だれの墓かは、墓石のあるチャンク（`region/*.mca`）のブロックエンティティ `mca:tombstone` の `entityData.UUID`・`entityName` から読みます。毎回ファイルから読み、中間キャッシュには入れません。
+   - ファイルが無いときは空です。読めないときは空にして `IsGraveyardReadFailed` を true にします。チャンクを読めない墓石は、位置だけで、UUID と名前は空文字です。
+6. **村の集計**（`UpdateVillageInfo`）
    - 村ごとに `SelectVillagers` で村人を集め、職業 ID が `NonResidentProfessionIds`（無法者）以外を人口、`GuardProfessionIds`（衛兵・弓兵）を衛兵として数え、衛兵率を算出します。表示名は言語で変わるため、職業 ID で判定します。村の一覧は名前順に並べます。
    - 最後に `entities_list.json` と `cache_info.json` を更新します。キャンセルしたときは更新しません。
 
